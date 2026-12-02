@@ -296,10 +296,43 @@ export async function suggestions(q) {
   try { return (await yt.getSearchSuggestions(q)).slice(0, 8); } catch { return []; }
 }
 
+// ---------- Caché y peticiones compartidas ----------
+/**
+ * Guarda el resultado unos minutos y, si se pide lo mismo mientras se está cargando,
+ * espera esa misma carga en vez de repetir la petición a YouTube.
+ */
+function memo(max, ttl) {
+  const done = new Map();
+  const pending = new Map();
+  return (key, load) => {
+    const hit = done.get(key);
+    if (hit && Date.now() - hit.at < ttl) return Promise.resolve(hit.value);
+    if (pending.has(key)) return pending.get(key);
+    const p = load().then((value) => {
+      done.delete(key);
+      done.set(key, { at: Date.now(), value });
+      while (done.size > max) done.delete(done.keys().next().value);
+      return value;
+    }).finally(() => pending.delete(key));
+    pending.set(key, p);
+    return p;
+  };
+}
+/** Si algo tarda más de [ms], se sigue sin ello (devuelve [fallback]). */
+export function withTimeout(promise, ms, fallback) {
+  let t;
+  return Promise.race([promise, new Promise((res) => { t = setTimeout(() => res(fallback), ms); })]).finally(() => clearTimeout(t));
+}
+
 // ---------- Canal ----------
+/** El canal, sus últimos videos y sus Shorts comparten una sola consulta (10 min). */
+const channelMemo = memo(40, 10 * 60_000);
+const getChannel = (id) => channelMemo(id, () => yt.getChannel(id));
+const latestMemo = memo(60, 10 * 60_000);
+
 export async function channel(id) {
   await init();
-  const ch = await yt.getChannel(id);
+  const ch = await getChannel(id);
   const md = ch.metadata || {};
   const header = JSON.stringify(ch.header || {});
   const subsMatch = header.match(/"text":"([^"]*suscriptor[^"]*)"/i) || header.match(/"text":"([^"]*subscriber[^"]*)"/i);
@@ -335,9 +368,13 @@ export async function channel(id) {
 
 export async function channelLatest(id, max = 6) {
   try {
-    const ch = await yt.getChannel(id);
-    const v = await ch.getVideos();
-    return collect(v.videos || []).slice(0, max).map((x) => ({
+    const all = await latestMemo(id, async () => {
+      const ch = await getChannel(id);
+      const v = await ch.getVideos();
+      return { ch, list: collect(v.videos || []) };
+    });
+    const ch = all.ch;
+    return all.list.slice(0, max).map((x) => ({
       ...x,
       channel: x.channel || ch.metadata?.title || '',
       channelId: id,
@@ -347,7 +384,13 @@ export async function channelLatest(id, max = 6) {
 }
 
 // ---------- Video ----------
-export async function details(id) {
+/** Ficha de videos ya consultados (20 min): volver a un video o abrir uno preparado es inmediato. */
+const detailsMemo = memo(12, 20 * 60_000);
+export const details = (id) => detailsMemo(id, () => loadDetails(id));
+/** Prepara la ficha de un video sin esperar el resultado (al pasar el mouse por encima). */
+export const warm = (id) => { details(id).catch(() => {}); };
+
+async function loadDetails(id) {
   await init();
   const info = await yt.getInfo(id).catch(async (e) => {
     log('getInfo WEB falló, uso next', e.message);

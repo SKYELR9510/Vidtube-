@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { createPlayer } from './player.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
-  isSub, toggleSub, addSearch, setSettings, interests, position,
+  isSub, toggleSub, addSearch, setSettings, interests, position, savePosition,
 } from './store.js';
 
 const VERSION = new URLSearchParams(location.search).get('v') || 'dev';
@@ -124,7 +124,15 @@ app.querySelector('.side nav').addEventListener('click', (e) => {
   if (b) { stack.length = 0; go(b.dataset.go, {}, false); }
 });
 const emptyBox = (ic, title, text = '', btn = '') => `<div class="empty"><div class="empty-ic">${icon(ic, 34)}</div><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}${btn}</div>`;
-const errorBox = (e) => emptyBox('info', 'Algo salió mal', e?.message || String(e), '<button class="btn-red retry">Reintentar</button>');
+/** Error con un título que dice qué pasó y una sola acción clara. */
+const errorBox = (e) => {
+  const msg = e?.message || String(e);
+  const m = msg.toLowerCase();
+  const title = /failed to fetch|network|enotfound|internet|conexi[oó]n|timed? ?out/.test(m) ? 'Sin conexión'
+    : /bot|sign in|verific|captcha/.test(m) ? 'YouTube pide una pausa'
+    : 'No se pudo cargar';
+  return emptyBox('info', title, msg, `<button class="btn-red retry">${icon('refresh', 18)}<span>Reintentar</span></button>`);
+};
 const bindRetry = (fn) => view.querySelector('.retry')?.addEventListener('click', fn);
 const loading = () => `<div class="loader"><div class="spinner"></div></div>`;
 /** Esqueletos de carga (en lugar del círculo girando). */
@@ -196,6 +204,12 @@ function card(v, opts = {}) {
     if (v.short) go('shorts', { start: v, list: opts.list }); else go('watch', { v });
   });
   c.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === c) c.click(); });
+  // Si el mouse se queda un momento sobre el video, se prepara su ficha: al hacer clic abre casi al instante
+  if (!v.short && !v.live) {
+    let t = 0;
+    c.addEventListener('mouseenter', () => { t = setTimeout(() => YT.warm(v.id), 350); });
+    c.addEventListener('mouseleave', () => clearTimeout(t));
+  }
   const img = c.querySelector('.thumb img');
   const shown = () => img.classList.add('ok');
   if (img.complete) shown(); else { img.addEventListener('load', shown, { once: true }); img.addEventListener('error', shown, { once: true }); }
@@ -399,10 +413,12 @@ async function loadHome(cat) {
   const subs = store.subs.slice(0, 6);
   const errs = [];
   const fail = (e) => { errs.push(e && e.message || String(e)); YT.debug.push('Inicio: ' + (e && e.message || e)); return []; };
+  // Cada parte tiene un tiempo máximo: si algo tarda, se muestra lo que ya llegó.
+  // Las tendencias son relleno: se espera menos por ellas que por lo tuyo.
   const jobs = [
-    ...base.map((q) => YT.search(q, { uploadDate: 'month' }).then((p) => p.videos).catch(fail)),
-    YT.search('tendencias perú').then((p) => p.videos).catch(fail),
-    ...subs.map((c) => YT.channelLatest(c.id, 4)),
+    ...base.map((q) => YT.withTimeout(YT.search(q, { uploadDate: 'month' }).then((p) => p.videos).catch(fail), 7000, [])),
+    YT.withTimeout(YT.search('tendencias perú').then((p) => p.videos).catch(fail), 3500, []),
+    ...subs.map((c) => YT.withTimeout(YT.channelLatest(c.id, 4), 6000, [])),
   ];
   const lists = await Promise.all(jobs);
   const recent = interleave(lists.slice(lists.length - subs.length)).filter((v) => !v.short);
@@ -610,8 +626,13 @@ const routes = {
       rel.appendChild(row);
     });
 
-    // Comentarios
-    YT.comments(video.id).then((c) => {
+    // Comentarios: después de que el video arranque (o a los 3 s), para no competir con él por la conexión
+    const started = new Promise((res) => {
+      if (!p.video.paused && p.video.readyState >= 3) return res();
+      p.video.addEventListener('playing', res, { once: true });
+      setTimeout(res, 3000);
+    });
+    started.then(() => YT.comments(video.id)).then((c) => {
       const box = $('.c-list');
       if (!box) return;
       info.querySelector('.comments h3').textContent = 'Comentarios' + (c.count ? ' · ' + c.count.replace(/comentarios?/i, '').trim() : '');
@@ -691,7 +712,8 @@ const routes = {
     v.appendChild(row);
     const body = el(`<div>${skeleton('grid')}</div>`);
     v.appendChild(body);
-    const lists = await Promise.all(subs.slice(0, 20).map((c) => YT.channelLatest(c.id, 8)));
+    // Un canal lento no detiene a los demás
+    const lists = await Promise.all(subs.slice(0, 20).map((c) => YT.withTimeout(YT.channelLatest(c.id, 8), 6000, [])));
     body.innerHTML = '';
     const vids = interleave(lists);
     if (!vids.length) { body.appendChild(el(emptyBox('subs', 'Sin videos nuevos'))); return; }
@@ -909,7 +931,7 @@ async function checkUpdate(manual) {
 }
 
 // Acceso para pruebas automáticas
-window.__vt = { go, debug: () => YT.debug, mini: () => !!mini };
+window.__vt = { go, debug: () => YT.debug, mini: () => !!mini, history: () => store.history, savePosition };
 
 // ---------- Arranque ----------
 (async () => {

@@ -98,7 +98,7 @@ async function runShots(win) {
   // Prueba del reproductor flotante: salir del video mientras se reproduce
   await js("window.__vt.go('library')"); await wait(4000); await shot('8-mini-library');
   // Posición guardada de un video real del historial para ver "Continuar viendo"
-  await js("(() => { const h = JSON.parse(localStorage.vt_history || '[]').filter((v) => v.seconds); const p = JSON.parse(localStorage.vt_positions || '{}'); h.slice(0, 3).forEach((v, i) => { if (!p[v.id]) p[v.id] = Math.floor(v.seconds * (0.3 + i * 0.2)); }); localStorage.vt_positions = JSON.stringify(p); })()");
+  await js("window.__vt.history().filter((v) => v.seconds).slice(0, 3).forEach((v, i) => window.__vt.savePosition(v.id, Math.floor(v.seconds * (0.3 + i * 0.2)), v.seconds))");
   await js("window.__vt.go('home')"); await wait(15000); await shot('9-home-mini');
   await js("document.querySelector('.mini .m-open')?.click()"); await wait(4000); await shot('10-watch-again');
   await js("window.__vt.go('channel', {id: 'UCBR8-60-B28hp2BmDPdntcQ'})"); await wait(10000); await shot('11-channel');

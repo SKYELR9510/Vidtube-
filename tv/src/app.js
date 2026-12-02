@@ -33,11 +33,14 @@ function focusables() {
     return r.width > 0 && r.height > 0;
   });
 }
+let warmTimer = 0;
 function setFocus(e, scroll = true) {
   if (!e) return;
   if (focused) focused.classList.remove('focus');
   focused = e;
   e.classList.add('focus');
+  clearTimeout(warmTimer);
+  if (e._warm) warmTimer = setTimeout(e._warm, 600);
   // La barra lateral se abre (con nombres) cuando el foco está en ella
   app.querySelector('.rail').classList.toggle('open', e.classList.contains('nav'));
   const sb = e.closest('.search-box');
@@ -111,7 +114,11 @@ async function go(name, params = {}, push = true) {
   try {
     cleanup = (await routes[name](params)) || null;
   } catch (e) {
-    view.innerHTML = `<div class="empty"><h2>Algo salió mal</h2><p>${esc(e && e.message || e)}</p><button class="f btn-red retry">Reintentar</button></div>`;
+    // Título que dice qué pasó (sin conexión, verificación de YouTube…) y una sola acción
+    const msg = String(e && e.message || e);
+    const t = /failed to fetch|network|internet|conexi[oó]n|timed? ?out/i.test(msg) ? 'Sin conexión'
+      : /bot|sign in|verific|captcha/i.test(msg) ? 'YouTube pide una pausa' : 'No se pudo cargar';
+    view.innerHTML = `<div class="empty"><h2>${t}</h2><p>${esc(msg)}</p><button class="f btn-red retry">Reintentar</button></div>`;
     view.querySelector('.retry').onclick = () => go(name, params, false);
   }
   const first = view.querySelector('.f');
@@ -140,6 +147,8 @@ function card(v, list) {
       <div class="sub">${dot(v.channel, v.views)}</div>
     </button>`);
   c.onclick = () => openWatch(v, list);
+  // Si el foco se queda un momento en el video, se prepara su ficha: al abrirlo carga antes
+  if (!v.short && !v.live) c._warm = () => YT.warm(v.id);
   return c;
 }
 function row(title, videos, sub) {
@@ -161,7 +170,7 @@ function hero(list) {
         <img src="${esc((v.thumb || '').replace(/hq720|hqdefault|mqdefault/, 'maxresdefault'))}" alt="">
         <div class="hero-shade"></div>
         <div class="hero-info">
-          ${v.live ? '<span class="live-badge"><i></i>EN VIVO</span>' : '<span class="kicker">DESTACADO</span>'}
+          ${v.live ? '<span class="live-badge"><i></i>EN VIVO</span>' : '<span class="kicker">Destacado</span>'}
           <h1>${esc(v.title)}</h1>
           <p>${dot(v.channel, v.views, v.published, v.live ? '' : v.duration)}</p>
           <div class="hero-btns">
@@ -244,8 +253,12 @@ const routes = {
       ['Conciertos', '#conciertos'],
       ['Infantil', '#infantil'],
     ];
-    const subsLists = await Promise.all(store.subs.slice(0, 5).map((c) => YT.channelLatest(c.id, 4)));
-    const forYou = interleave(await Promise.all(mine.map((q) => YT.search(q, { uploadDate: 'month' }).then((p) => p.videos).catch(() => []))).then((l) => [...l, ...subsLists]));
+    // Suscripciones y temas a la vez (antes uno esperaba al otro), cada uno con tiempo máximo
+    const [subsLists, mineLists] = await Promise.all([
+      Promise.all(store.subs.slice(0, 5).map((c) => YT.withTimeout(YT.channelLatest(c.id, 4), 6000, []))),
+      Promise.all(mine.map((q) => YT.withTimeout(YT.search(q, { uploadDate: 'month' }).then((p) => p.videos).catch(() => []), 7000, []))),
+    ]);
+    const forYou = interleave([...mineLists, ...subsLists]);
     const watched = new Set(store.history.map((v) => v.id));
     const fresh = forYou.filter((v) => !watched.has(v.id));
     view.innerHTML = '';
@@ -327,7 +340,8 @@ const routes = {
       r.querySelector('.row-scroll').appendChild(b);
     });
     view.appendChild(r);
-    const lists = await Promise.all(subs.slice(0, 15).map((c) => YT.channelLatest(c.id, 6)));
+    // Un canal lento no detiene a los demás
+    const lists = await Promise.all(subs.slice(0, 15).map((c) => YT.withTimeout(YT.channelLatest(c.id, 6), 6000, [])));
     view.appendChild(el('<h2 class="page-sub">Lo más nuevo</h2>'));
     view.appendChild(grid(interleave(lists)));
   },
