@@ -100,7 +100,7 @@ fun SettingsScreen(onBack: () -> Unit, onDownloads: () -> Unit) {
                 if (com.silva.vidtube.data.PanelLinks.hasBuiltIn()) {
                     MenuRow(
                         Icons.Outlined.Movie, "Películas, series y canales",
-                        panelStatus ?: "Se actualizan solos al abrir la app", null,
+                        panelStatus ?: "Se actualizan solos al abrir la app", onClick = null,
                     )
                 } else {
                     MenuRow(
@@ -111,7 +111,7 @@ fun SettingsScreen(onBack: () -> Unit, onDownloads: () -> Unit) {
                 }
             }
             Group("Descargas") {
-                MenuRow(Icons.Outlined.Download, "Mis descargas", "Se guardan en Descargas/Vidtube", onDownloads)
+                MenuRow(Icons.Outlined.Download, "Mis descargas", "Se guardan en Descargas/Vidtube", onClick = onDownloads)
             }
             Group("Privacidad") {
                 SwitchRow(
@@ -137,7 +137,7 @@ fun SettingsScreen(onBack: () -> Unit, onDownloads: () -> Unit) {
                 }
                 MenuRow(
                     Icons.Outlined.Info, "Acerca de Vidtube",
-                    "Versión ${com.silva.vidtube.BuildConfig.VERSION_NAME} · Funciona con NewPipe Extractor (GPLv3)", null,
+                    "Versión ${com.silva.vidtube.BuildConfig.VERSION_NAME} · Funciona con NewPipe Extractor (GPLv3)", onClick = null,
                 )
             }
             Spacer(Modifier.height(28.dp))

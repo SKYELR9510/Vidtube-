@@ -2,6 +2,7 @@ package com.silva.vidtube.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -295,12 +296,27 @@ fun HomeScreen(
         val tip: LazyListScope.() -> Unit = {
             if (showTip) {
                 item("tip") {
-                    Text(
-                        "Mira algunos videos y suscríbete a canales: el Inicio se irá ajustando a tus gustos.",
-                        color = VColors.Secondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    Row(
+                        Modifier
+                            .padding(horizontal = VSpace.sm, vertical = VSpace.xxs)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VColors.Surface)
+                            .padding(VSpace.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, null, tint = VColors.Coral, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(VSpace.sm))
+                        Column(Modifier.weight(1f)) {
+                            Text("Tu Inicio aprende de ti", color = VColors.Text, style = VType.Headline)
+                            Text(
+                                "Mira algunos videos y suscríbete a canales: el Inicio se irá ajustando a tus gustos.",
+                                color = VColors.Secondary,
+                                style = VType.Meta,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
             // Películas: pósters y fichas de TMDB arriba, películas completas de YouTube abajo
@@ -353,24 +369,22 @@ fun CategoryChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .then(
-                if (selected) Modifier.background(VColors.Coral)
-                else Modifier.background(VColors.Chip).border(1.dp, VColors.Divider, RoundedCornerShape(50))
-            )
+            // Seleccionado = invertido (claro sobre oscuro): se distingue sin gastar el coral
+            .background(if (selected) VColors.Text else VColors.Chip)
             .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
             .heightIn(min = 36.dp)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, null, tint = if (selected) Color.White else VColors.Secondary, modifier = Modifier.size(16.dp))
+            Icon(icon, null, tint = if (selected) VColors.Background else VColors.Muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
             label,
-            color = if (selected) Color.White else VColors.Secondary,
+            color = if (selected) VColors.Background else VColors.Secondary,
             fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }

@@ -102,14 +102,14 @@ fun ChannelScreen(
         }
         when {
             d == null && vm.error != null -> ErrorView(vm.error ?: "", onRetry = { vm.load() })
-            d == null -> LoadingView()
+            d == null -> SkeletonChannel()
             vm.tab == 1 -> {
                 LaunchedEffect(Unit) { vm.loadShorts() }
                 val list = vm.shorts
                 LazyColumn(Modifier.fillMaxSize()) {
                     item("header") { ChannelHeader(d!!, vm.tab) { vm.tab = it } }
                     when {
-                        list == null -> item("loading") { LoadingView() }
+                        list == null -> item("loading") { SkeletonShorts() }
                         list.isEmpty() -> item("empty") { EmptyView("Sin Shorts", "Este canal no tiene Shorts.") }
                         else -> items(list.chunked(3), key = { "s_" + it.first().url }) { row ->
                             Row(

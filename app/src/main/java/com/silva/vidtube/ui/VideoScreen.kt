@@ -378,7 +378,7 @@ fun VideoScreen(
         }
         val details: @Composable () -> Unit = {
         when {
-            state.loading -> LoadingView()
+            state.loading -> SkeletonVideoDetails()
             state.error != null -> ErrorView(state.error, onRetry = { NowPlaying.retry(context) })
             state.info != null -> VideoDetails(state, state.info, onChannel, showRelated = !wide)
             else -> DirectLinkDetails(state.video)

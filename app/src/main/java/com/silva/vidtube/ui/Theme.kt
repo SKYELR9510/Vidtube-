@@ -19,6 +19,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.view.WindowCompat
 import com.silva.vidtube.R
 import com.silva.vidtube.data.Library
@@ -33,23 +36,30 @@ internal val lightTheme = mutableStateOf(false)
 object VColors {
     private val light get() = lightTheme.value
 
-    // Identidad "Coral Eléctrico": fondo azul-noche, superficies grafito y coral solo como acento
-    // "Ambiente": interfaz neutra casi negra; el color lo ponen las miniaturas y el acento
-    val Background get() = if (light) Color(0xFFF6F7FA) else Color(0xFF0B0C10)
-    val Surface get() = if (light) Color(0xFFFFFFFF) else Color(0xFF15171D)
-    val Card get() = if (light) Color(0xFFFFFFFF) else Color(0xFF15171D)
-    val Raise get() = if (light) Color(0xFFFFFFFF) else Color(0xFF181A21)
+    // "Sala a oscuras": la interfaz es neutra y se retira; el color lo ponen las miniaturas.
+    // El coral se reserva para lo que importa: acción principal, EN VIVO, progreso y pestaña activa.
+    val Background get() = if (light) Color(0xFFF5F6F8) else Color(0xFF0C0D11)
+    /** Superficie base de hojas, menús y tarjetas sin imagen. */
+    val Surface get() = if (light) Color(0xFFFFFFFF) else Color(0xFF16181E)
+    val Card get() = if (light) Color(0xFFFFFFFF) else Color(0xFF16181E)
+    /** Un escalón más arriba que Surface (elementos presionables sobre superficie). */
+    val Raise get() = if (light) Color(0xFFEFF1F4) else Color(0xFF1E2128)
     /** Barra inferior y mini reproductor. */
-    val NavBar get() = if (light) Color(0xFFFFFFFF) else Color(0xFF101217)
-    val Chip get() = if (light) Color(0xFFECEEF2) else Color(0xFF15171D)
-    val ChipSelected get() = Coral
-    val Text get() = if (light) Color(0xFF12141B) else Color(0xFFF3F4F7)
-    val Secondary get() = if (light) Color(0xFF555B66) else Color(0xFFB4B9C4)
-    val Muted get() = if (light) Color(0xFF6E7480) else Color(0xFF9AA0AC)
-    val Divider get() = if (light) Color(0xFFE2E4EA) else Color(0xFF262A33)
+    val NavBar get() = if (light) Color(0xFFFFFFFF) else Color(0xFF111217)
+    val Chip get() = if (light) Color(0xFFEBEDF1) else Color(0xFF1A1C22)
+    val ChipSelected get() = Text
+    val Text get() = if (light) Color(0xFF111319) else Color(0xFFF2F3F6)
+    val Secondary get() = if (light) Color(0xFF4E5461) else Color(0xFFB0B5C0)
+    val Muted get() = if (light) Color(0xFF6B717D) else Color(0xFF8C929E)
+    /** Divisores casi invisibles: separan sin dibujar cajas. */
+    val Divider get() = if (light) Color(0xFFE3E5EA) else Color(0xFF22252D)
+    /** Verde de estado (descargado, conectado, guardado). */
+    val Ok get() = if (light) Color(0xFF16855A) else Color(0xFF45C795)
+    /** Ámbar de aviso (canal sin verificar, señal inestable). */
+    val Warn get() = if (light) Color(0xFF9A6100) else Color(0xFFF2B85A)
     val Silver get() = Color(0xFFB4B9C4)
     /** Velo oscuro para leer texto sobre miniaturas. */
-    val Scrim = Color(0xFF0B0C10)
+    val Scrim = Color(0xFF07080B)
 
     val Coral = Color(0xFFFF405B)
     val Coral2 = Color(0xFFFF875E)
@@ -61,6 +71,38 @@ object VColors {
     /** Botón principal: coral con un toque del coral secundario (sutil). */
     val RedGradient get() = Brush.linearGradient(listOf(Coral, Color(0xFFFF5A5C)))
     val CoralGradient get() = RedGradient
+}
+
+/** Escala de espacios (múltiplos de 4): lo único que se usa para márgenes y separaciones nuevas. */
+object VSpace {
+    val xxs = 4.dp
+    val xs = 8.dp
+    val sm = 12.dp
+    val md = 16.dp
+    val lg = 24.dp
+    val xl = 32.dp
+    val xxl = 48.dp
+}
+
+/**
+ * Escala tipográfica (razón ~1,2). Los números van con cifras tabulares para que duraciones,
+ * contadores y fechas queden alineados en columna.
+ */
+object VType {
+    private val tabular = "tnum"
+    /** Título de pantalla (Biblioteca, Explorar…). */
+    val Display = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+    /** Título de sección. */
+    val Title = TextStyle(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+    /** Título de tarjeta de video. */
+    val Headline = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+    val Body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+    /** Canal, vistas, fecha. */
+    val Meta = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, fontFeatureSettings = tabular)
+    /** Etiquetas pequeñas (motivo, insignias). */
+    val Label = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = tabular)
+    /** Métricas grandes (contadores de la Biblioteca). */
+    val Metric = TextStyle(fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = tabular, letterSpacing = (-0.3).sp)
 }
 
 @Composable
@@ -110,7 +152,18 @@ fun VidtubeTheme(content: @Composable () -> Unit) {
         surfaceContainerLow = VColors.Background,
         outline = VColors.Divider,
     )
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialTheme(
+        colorScheme = scheme,
+        // Menús, diálogos y hojas con las mismas esquinas que el resto de la app
+        shapes = androidx.compose.material3.Shapes(
+            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+            small = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+            medium = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+        ),
+        content = content,
+    )
 }
 
 /** Logo de Vidtube (símbolo + nombre); en modo claro usa la versión con texto oscuro. */

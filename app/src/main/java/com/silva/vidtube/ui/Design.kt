@@ -153,24 +153,24 @@ fun VBottomBar(current: String?, onSelect: (String) -> Unit) {
                         if (sel) {
                             Box(
                                 Modifier
-                                    .size(width = 48.dp, height = 28.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(VColors.Coral.copy(alpha = 0.16f))
+                                    .size(width = 52.dp, height = 30.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(VColors.Coral.copy(alpha = 0.14f))
                             )
                         }
                         Icon(
                             if (sel) tab.selected else tab.normal,
                             tab.label,
-                            tint = if (sel) VColors.Coral else VColors.Secondary,
-                            modifier = Modifier.size(25.dp),
+                            tint = if (sel) VColors.Coral else VColors.Muted,
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         tab.label,
-                        color = if (sel) VColors.Coral else VColors.Secondary,
-                        fontSize = 10.sp,
-                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (sel) VColors.Text else VColors.Muted,
+                        fontSize = 11.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                     )
                 }
@@ -179,21 +179,27 @@ fun VBottomBar(current: String?, onSelect: (String) -> Unit) {
     }
 }
 
-/** Título de sección con subtítulo y "Ver todo ›" opcionales. */
+/** Título de sección con subtítulo y "Ver todo" opcionales. */
 @Composable
 fun SectionTitle(title: String, onMore: (() -> Unit)? = null, subtitle: String? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 20.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.Bottom,
+        Modifier.fillMaxWidth().padding(start = VSpace.md, end = VSpace.xs, top = VSpace.lg, bottom = VSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = VColors.Text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-            if (subtitle != null) Text(subtitle, color = VColors.Muted, fontSize = 12.sp)
+            Text(title, color = VColors.Text, style = VType.Title)
+            if (subtitle != null) Text(subtitle, color = VColors.Muted, style = VType.Meta, modifier = Modifier.padding(top = 2.dp))
         }
         if (onMore != null) {
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onMore).padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text("Ver todo", color = VColors.Secondary, fontSize = 13.sp)
+            Row(
+                Modifier
+                    .heightIn(min = 36.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClickLabel = "Ver todo: $title", onClick = onMore)
+                    .padding(start = VSpace.sm, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Ver todo", color = VColors.Secondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = VColors.Secondary, modifier = Modifier.size(18.dp))
             }
         }
@@ -207,20 +213,20 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
     val saved = later.any { it.url == video.url }
     Box(
         Modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = VSpace.sm, vertical = VSpace.xxs)
             .fillMaxWidth()
             // ~20 % más bajo que antes (16:11 → 16:8.8)
             .aspectRatio(16f / 8.8f)
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, VColors.Divider.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
+            .background(VColors.Chip)
             .clickable(onClick = onPlay)
     ) {
+        // La miniatura normal ya es 1280×720: sin pedir una segunda imagen más pesada
         AsyncImage(
-            model = video.thumbnail?.replace(Regex("hq720|hqdefault|mqdefault"), "maxresdefault"),
+            model = video.thumbnail,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-            error = coil.compose.rememberAsyncImagePainter(video.thumbnail),
+            modifier = Modifier.fillMaxSize(),
         )
         Box(
             Modifier.fillMaxSize().background(
@@ -228,24 +234,15 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
                 Brush.verticalGradient(0f to Color.Transparent, 0.38f to Color.Transparent, 0.7f to VColors.Scrim.copy(alpha = 0.72f), 1f to VColors.Scrim.copy(alpha = 0.94f))
             )
         )
-        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = VSpace.md, vertical = 14.dp)) {
             if (video.isLive) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(6.dp)).background(VColors.Red).padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
-                    Spacer(Modifier.width(5.dp))
-                    Text("EN VIVO", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                }
-                Spacer(Modifier.height(6.dp))
+                LiveBadge()
+                Spacer(Modifier.height(VSpace.xs))
             }
             Text(
                 video.title,
                 color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = 22.sp,
+                style = VType.Title.copy(fontSize = 18.sp, lineHeight = 23.sp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -253,7 +250,7 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
             Text(
                 joinDot(video.channelName, viewsText(video.views), video.uploaded, if (video.isLive) null else durationText(video.durationSec).ifEmpty { null }),
                 color = Color(0xFFD4D8E0),
-                fontSize = 12.sp,
+                style = VType.Meta,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(enabled = video.channelUrl != null) { video.channelUrl?.let(onChannel) },
@@ -265,7 +262,8 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
                         .clip(RoundedCornerShape(50))
                         .background(VColors.Coral)
                         .clickable(onClick = onPlay)
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        .heightIn(min = 40.dp)
+                        .padding(start = 14.dp, end = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -275,10 +273,10 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x2EFFFFFF))
-                        .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(50))
-                        .clickable { Library.toggleWatchLater(video) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .background(Color(0x33FFFFFF))
+                        .clickable(onClickLabel = if (saved) "Quitar de Mi lista" else "Guardar en Mi lista") { Library.toggleWatchLater(video) }
+                        .heightIn(min = 40.dp)
+                        .padding(start = 12.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -312,14 +310,12 @@ fun VideoShelf(
             Column(Modifier.width(if (resume) 240.dp else 220.dp).clip(RoundedCornerShape(14.dp)).clickable { onVideo(v) }) {
                 // Miniatura limpia: duración y barra de progreso coral en el borde inferior
                 Thumbnail(v, Modifier.fillMaxWidth().aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
-                Row(Modifier.padding(top = 6.dp)) {
+                Row(Modifier.padding(top = VSpace.xs)) {
                     Column(Modifier.weight(1f).padding(horizontal = 2.dp)) {
                         Text(
                             v.title,
                             color = VColors.Text,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 17.sp,
+                            style = VType.Headline.copy(fontSize = 13.5.sp, lineHeight = 18.sp),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -328,14 +324,15 @@ fun VideoShelf(
                             val left = ((1f - p) * v.durationSec).toLong()
                             val leftTxt = if (left >= 3600) "Quedan ${left / 3600} h ${(left % 3600) / 60} min" else "Quedan ${maxOf(1, left / 60)} min"
                             Text(
-                                "$leftTxt · ${(p * 100).toInt()} % visto",
-                                color = VColors.Secondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                leftTxt,
+                                color = VColors.Secondary, style = VType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
                             )
                         } else {
                             Text(
                                 joinDot(v.channelName, viewsText(v.views)),
-                                color = VColors.Secondary,
-                                fontSize = 11.sp,
+                                color = VColors.Muted,
+                                style = VType.Meta,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -363,16 +360,15 @@ fun DiscoverGrid(tiles: List<DiscoverTile>, onPick: (DiscoverTile) -> Unit) {
                             .weight(1f)
                             .height(92.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(c.copy(alpha = 0.55f), VColors.Surface)))
-                            .border(1.dp, VColors.Divider, RoundedCornerShape(14.dp))
-                            .clickable { onPick(t) }
-                            .padding(10.dp),
+                            .background(Brush.linearGradient(listOf(c.copy(alpha = 0.75f), c.copy(alpha = 0.28f))))
+                            .clickable(onClickLabel = "Abrir ${t.label}") { onPick(t) }
+                            .padding(VSpace.sm),
                     ) {
-                        Icon(t.icon, null, tint = Color.White.copy(alpha = 0.35f), modifier = Modifier.align(Alignment.TopEnd).size(40.dp))
-                        Column(Modifier.align(Alignment.BottomStart)) {
-                            Text(t.label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Explorar ›", color = Color(0xBFFFFFFF), fontSize = 11.sp)
-                        }
+                        Icon(t.icon, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.TopStart).size(22.dp))
+                        Text(
+                            t.label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomStart),
+                        )
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
