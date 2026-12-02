@@ -56,8 +56,28 @@ object Repository {
     /** Listas de Tendencias que YouTube ya no entrega: no se vuelven a pedir en esta sesión. */
     private val deadKiosks = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    suspend fun kiosk(kioskId: String): PagedResult = withContext(Dispatchers.IO) {
-        val fromKiosk = if (kioskId in deadKiosks && kioskFallback.containsKey(kioskId)) Result.success(null) else runCatching {
+    /** Las listas muertas se recuerdan 3 días entre aperturas: no se pierde un viaje de red cada vez. */
+    private val kioskPrefs by lazy {
+        com.silva.vidtube.VidtubeApp.instance.getSharedPreferences("vidtube_kiosks", android.content.Context.MODE_PRIVATE)
+    }
+    private const val DEAD_TTL_MS = 3L * 24 * 3600_000
+    private fun isDead(id: String) = id in deadKiosks ||
+        System.currentTimeMillis() - kioskPrefs.getLong("dead:$id", 0L) < DEAD_TTL_MS
+    private fun markDead(id: String) {
+        if (deadKiosks.add(id)) kioskPrefs.edit().putLong("dead:$id", System.currentTimeMillis()).apply()
+    }
+
+    /** Resultados de Tendencias de los últimos minutos: el Inicio y los chips los comparten. */
+    private val kioskCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, PagedResult>>()
+    private const val KIOSK_TTL_MS = 10 * 60_000L
+
+    suspend fun kiosk(kioskId: String): PagedResult {
+        kioskCache[kioskId]?.let { (t, r) -> if (System.currentTimeMillis() - t < KIOSK_TTL_MS) return r }
+        return kioskUncached(kioskId).also { kioskCache[kioskId] = System.currentTimeMillis() to it }
+    }
+
+    private suspend fun kioskUncached(kioskId: String): PagedResult = withContext(Dispatchers.IO) {
+        val fromKiosk = if (isDead(kioskId) && kioskFallback.containsKey(kioskId)) Result.success(null) else runCatching {
             val extractor = yt.kioskList.getExtractorById(kioskId, null)
             extractor.fetchPage()
             val info = KioskInfo.getInfo(extractor)
@@ -65,14 +85,15 @@ object Repository {
         }
         val ok = fromKiosk.getOrNull()
         if (ok != null && ok.items.size >= 6) return@withContext ok
-        deadKiosks += kioskId
+        markDead(kioskId)
         // YouTube retiró su página de Tendencias: esas listas llegan vacías o fallan.
         // En ese caso armamos la categoría con búsquedas de lo más reciente.
         val queries = kioskFallback[kioskId] ?: return@withContext ok ?: throw fromKiosk.exceptionOrNull()!!
         val lists = queries.map { q ->
             async {
                 runCatching {
-                    if (kioskId == "live") liveSearch(q.first) else freshSearch(q.first, maxAgeDays = q.second).items
+                    // Se mezclan 2-3 búsquedas: con la primera página de cada una basta
+                    if (kioskId == "live") liveSearch(q.first) else freshSearch(q.first, maxAgeDays = q.second, pagesLeft = 0).items
                 }.getOrDefault(emptyList())
             }
         }.map { it.await() }
@@ -138,10 +159,10 @@ object Repository {
      * Búsqueda de lo más reciente sobre un tema: descarta shorts y videos de más de
      * [maxAgeDays] días, y pone primero lo del último mes.
      */
-    suspend fun freshSearch(query: String, maxAgeDays: Long = 365): PagedResult = withContext(Dispatchers.IO) {
+    suspend fun freshSearch(query: String, maxAgeDays: Long = 365, pagesLeft: Int = 2): PagedResult = withContext(Dispatchers.IO) {
         val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
         val info = SearchInfo.getInfo(yt, handler)
-        freshPage(handler, info.relatedItems, info.nextPage, maxAgeDays, pagesLeft = 2)
+        freshPage(handler, info.relatedItems, info.nextPage, maxAgeDays, pagesLeft = pagesLeft)
     }
 
     private val trailerWords = Regex("(?i)tr[aá]iler|teaser|avance oficial|reacci[oó]n|react|resumen de la pel|explicad")
@@ -157,6 +178,8 @@ object Repository {
         maxAgeDays: Long = 3650,
         /** Con noTrailers: solo canales verificados (las listas); la ficha pide todos y los separa. */
         onlyVerified: Boolean = false,
+        /** Páginas extra como máximo cuando el filtro deja pocos resultados (null = según el tipo). */
+        maxPages: Int? = null,
     ): PagedResult = withContext(Dispatchers.IO) {
         val handler = yt.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
         val info = SearchInfo.getInfo(yt, handler)
@@ -166,7 +189,7 @@ object Repository {
                 (!trailerWords.containsMatchIn(v.title) && !Tmdb.looksFake(v.title, v.channelName) &&
                     (v.verified || !onlyVerified) && Tmdb.isSpanish(v.title)))
         }
-        val page = freshPage(handler, info.relatedItems, info.nextPage, maxAgeDays, pagesLeft = if (noTrailers) 6 else if (minSec > 0) 4 else 2, keep = keep)
+        val page = freshPage(handler, info.relatedItems, info.nextPage, maxAgeDays, pagesLeft = maxPages ?: if (noTrailers) 6 else if (minSec > 0) 4 else 2, keep = keep)
         // Películas y series completas: primero los canales verificados (distribuidoras oficiales)
         if (!noTrailers) page
         else PagedResult(
@@ -238,14 +261,17 @@ object Repository {
         val minSec = if (runtimeSec > 0) (runtimeSec * 0.88).toLong() else 3600L
         val year = movie.year?.toString().orEmpty()
         val found = LinkedHashMap<String, VideoItem>()
-        for (q in listOf("${movie.title} $year película completa en español", "${movie.title} película completa latino")) {
-            val r = runCatching { categorySearch(q, minSec = minSec, noTrailers = true, onlyVerified = false) }.getOrNull() ?: continue
+        // Las dos búsquedas a la vez (antes iban una detrás de otra, con hasta 6 páginas cada una)
+        val queries = listOf("${movie.title} $year película completa en español", "${movie.title} película completa latino")
+        val results = queries.map { q ->
+            async { runCatching { categorySearch(q, minSec = minSec, noTrailers = true, onlyVerified = false, maxPages = 3) }.getOrNull() }
+        }.awaitAll()
+        results.filterNotNull().forEach { r ->
             r.items.filterIsInstance<FeedEntry.Video>().map { it.video }
                 .filter {
                     Tmdb.looksLikeFullMovie(it.title, it.channelName, it.durationSec, runtimeSec, movie, it.verified, requireVerified = false)
                 }
                 .forEach { found.putIfAbsent(it.url, it) }
-            if (found.values.count { it.verified } >= 3) break
         }
         val all = found.values.toList()
         if (unofficial) FullMatches(emptyList(), all.take(10))
@@ -260,8 +286,10 @@ object Repository {
             "${show.title} temporada $season episodio completo latino",
         )
         val found = LinkedHashMap<String, VideoItem>()
-        for (q in queries) {
-            val r = runCatching { categorySearch(q, minSec = minSec, noTrailers = true, onlyVerified = false) }.getOrNull() ?: continue
+        val results = queries.map { q ->
+            async { runCatching { categorySearch(q, minSec = minSec, noTrailers = true, onlyVerified = false, maxPages = 3) }.getOrNull() }
+        }.awaitAll()
+        for (r in results.filterNotNull()) {
             r.items.filterIsInstance<FeedEntry.Video>().map { it.video }
                 .filter { v ->
                     Tmdb.matches(v.title, show) && !Tmdb.looksFake(v.title, v.channelName) &&
@@ -270,7 +298,6 @@ object Repository {
                         (epSec == 0L || v.durationSec <= epSec * 3)
                 }
                 .forEach { found.putIfAbsent(it.url, it) }
-            if (found.size >= 10) break
         }
         found.values.sortedByDescending { it.verified }
     }
@@ -287,9 +314,24 @@ object Repository {
      * Transmisión en vivo actual del canal oficial de YouTube (pestaña «En vivo»), o null si
      * no está transmitiendo.
      */
+    /** Información de canales ya consultados: el canal, sus Shorts y su directo comparten una sola petición. */
+    private val channelInfoCache = object : LinkedHashMap<String, Pair<Long, ChannelInfo>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, ChannelInfo>>?) = size > 40
+    }
+    private const val CHANNEL_TTL_MS = 10 * 60_000L
+
+    private fun channelInfo(url: String): ChannelInfo {
+        synchronized(channelInfoCache) { channelInfoCache[url] }
+            ?.takeIf { System.currentTimeMillis() - it.first < CHANNEL_TTL_MS }
+            ?.let { return it.second }
+        return ChannelInfo.getInfo(yt, url).also {
+            synchronized(channelInfoCache) { channelInfoCache[url] = System.currentTimeMillis() to it }
+        }
+    }
+
     suspend fun channelLive(url: String): VideoItem? = withContext(Dispatchers.IO) {
         runCatching {
-            val info = ChannelInfo.getInfo(yt, url)
+            val info = channelInfo(url)
             val tab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.LIVESTREAMS) }
                 ?: return@runCatching null
             ChannelTabInfo.getInfo(yt, tab).relatedItems
@@ -304,7 +346,7 @@ object Repository {
 
     suspend fun channelShorts(channel: ChannelItem, limit: Int = 8): List<VideoItem> = withContext(Dispatchers.IO) {
         runCatching {
-            val info = ChannelInfo.getInfo(yt, channel.url)
+            val info = channelInfo(channel.url)
             val tab = info.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.SHORTS) }
                 ?: return@runCatching emptyList()
             ChannelTabInfo.getInfo(yt, tab).relatedItems
@@ -335,19 +377,38 @@ object Repository {
     /** Olvida la información guardada de un video (por ejemplo, si falló al reproducir). */
     fun forget(url: String) = synchronized(streamCache) { streamCache.remove(url) }
 
+    /**
+     * Cargas de video en curso. Si se toca un video mientras se está cargando por adelantado,
+     * se espera esa misma carga en vez de pedirlo otra vez a YouTube.
+     */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<StreamInfo>>()
+    /** Las cargas no dependen de la pantalla que las pidió: si se cierra, la carga sigue y queda guardada. */
+    private val loadScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     /** Carga por adelantado la información de un video (sin esperar el resultado). */
     suspend fun warm(url: String) {
-        if (synchronized(streamCache) { streamCache[url] } != null) return
         runCatching { stream(url) }
     }
 
-    suspend fun stream(url: String, fresh: Boolean = false): StreamInfo = withContext(Dispatchers.IO) {
+    suspend fun stream(url: String, fresh: Boolean = false): StreamInfo {
         if (!fresh) {
             val hit = synchronized(streamCache) { streamCache[url] }
-            if (hit != null && System.currentTimeMillis() - hit.first < STREAM_TTL_MS) return@withContext hit.second
+            if (hit != null && System.currentTimeMillis() - hit.first < STREAM_TTL_MS) return hit.second
         }
-        loadStream(url).also { info ->
-            synchronized(streamCache) { streamCache[url] = System.currentTimeMillis() to info }
+        val job = if (fresh) loadScope.async { loadStream(url) }
+        else inFlight.computeIfAbsent(url) { key ->
+            loadScope.async { loadStream(key) }.also { d ->
+                // Se saca de la lista al terminar la carga (no cuando se cierra la pantalla que esperaba)
+                d.invokeOnCompletion { inFlight.remove(key, d) }
+            }
+        }
+        try {
+            return job.await().also { info ->
+                synchronized(streamCache) { streamCache[url] = System.currentTimeMillis() to info }
+            }
+        } finally {
+            // Por si terminó antes de quedar registrada (un error no debe quedarse guardado)
+            if (job.isCompleted) inFlight.remove(url, job)
         }
     }
 
@@ -401,7 +462,7 @@ object Repository {
 
     // ---------- Canal ----------
     suspend fun channel(url: String): ChannelDetails = withContext(Dispatchers.IO) {
-        val info = ChannelInfo.getInfo(yt, url)
+        val info = channelInfo(url)
         val videosTab: ListLinkHandler? = info.tabs.firstOrNull {
             it.contentFilters.contains(ChannelTabs.VIDEOS)
         } ?: info.tabs.firstOrNull()

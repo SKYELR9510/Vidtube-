@@ -106,6 +106,12 @@ object PanelLinks {
                 connectTimeout = 12_000; readTimeout = 15_000
                 setRequestProperty("Accept", "application/json")
                 instanceFollowRedirects = false
+                // Si ya tenemos la respuesta de este mismo panel, preguntamos si cambió:
+                // sin cambios, el panel responde 304 sin volver a enviar todo
+                val etag = prefs?.getString("etag", null)
+                if (etag != null && prefs?.getString("etag_src", null) == api && prefs?.getString("cache", null) != null) {
+                    setRequestProperty("If-None-Match", etag)
+                }
             }
             try {
                 when (val code = conn.responseCode) {
@@ -115,8 +121,16 @@ object PanelLinks {
                         val list = parse(json)
                         _titles.value = list
                         _channels.value = parseChannels(json)
-                        prefs?.edit()?.putString("cache", body)?.apply()
+                        prefs?.edit()?.putString("cache", body)
+                            ?.putString("etag", conn.getHeaderField("ETag"))?.putString("etag_src", api)?.apply()
                         lastFetch = System.currentTimeMillis()
+                        _status.value = "Conectado · ${list.sumOf { it.links.size }} enlaces en ${list.size} títulos"
+                        true
+                    }
+                    304 -> {
+                        // Nada cambió: se sigue usando lo guardado
+                        lastFetch = System.currentTimeMillis()
+                        val list = _titles.value
                         _status.value = "Conectado · ${list.sumOf { it.links.size }} enlaces en ${list.size} títulos"
                         true
                     }

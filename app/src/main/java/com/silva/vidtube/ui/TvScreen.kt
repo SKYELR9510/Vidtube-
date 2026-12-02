@@ -117,11 +117,14 @@ fun TvContent(onVideo: (VideoItem) -> Unit, query: String = "") {
     var filter by remember { mutableStateOf("Todos") }
     var favs by remember { mutableStateOf(TvFavorites.load(context)) }
     // Transmisión de YouTube encontrada por canal, y si cada canal está en vivo (sin dato = revisando)
-    val ytLive = remember { mutableStateMapOf<String, VideoItem?>() }
-    val live = remember { mutableStateMapOf<String, Boolean>() }
+    // Lo revisado hace poco se muestra al instante al volver a esta pantalla
+    val ytLive = remember { mutableStateMapOf<String, VideoItem?>().apply { putAll(TvLiveCache.ytLive) } }
+    val live = remember { mutableStateMapOf<String, Boolean>().apply { putAll(TvLiveCache.live) } }
 
-    suspend fun checkAll() {
-        val gate = Semaphore(4)
+    /** Revisa qué canales están en vivo; false si no hizo falta (lo de hace poco sigue vigente). */
+    suspend fun checkAll(force: Boolean = false): Boolean {
+        if (!force && TvLiveCache.isFresh()) return false
+        val gate = Semaphore(8)
         coroutineScope {
             PanelLinks.channels.value.forEach { c ->
                 launch {
@@ -134,8 +137,12 @@ fun TvContent(onVideo: (VideoItem) -> Unit, query: String = "") {
                 }
             }
         }
+        return true
     }
-    LaunchedEffect(Unit) { PanelLinks.refresh(); checkAll() }
+    LaunchedEffect(Unit) {
+        PanelLinks.refresh()
+        if (checkAll()) TvLiveCache.save(ytLive, live)
+    }
 
     fun play(c: PanelChannel) {
         val yt = c.youtube?.let { ytLive[it] }
@@ -186,7 +193,7 @@ fun TvContent(onVideo: (VideoItem) -> Unit, query: String = "") {
             isRefreshing = refreshing,
             onRefresh = {
                 refreshing = true
-                scope.launch { PanelLinks.refresh(force = true); live.clear(); checkAll(); refreshing = false }
+                scope.launch { PanelLinks.refresh(force = true); live.clear(); checkAll(force = true); TvLiveCache.save(ytLive, live); refreshing = false }
             },
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -399,5 +406,22 @@ private fun TvCard(c: PanelChannel, isLive: Boolean?, fav: Boolean, onFav: () ->
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.PlayArrow, "Reproducir", tint = VColors.Coral, modifier = Modifier.size(22.dp)) }
         }
+    }
+}
+
+/** Resultado de la última revisión de canales en vivo (2 minutos): volver a TV abierta no repite todo. */
+private object TvLiveCache {
+    private const val TTL_MS = 2 * 60_000L
+    private var at = 0L
+    var ytLive: Map<String, VideoItem?> = emptyMap(); private set
+    var live: Map<String, Boolean> = emptyMap(); private set
+
+    fun isFresh() = live.isNotEmpty() && System.currentTimeMillis() - at < TTL_MS
+
+    fun save(yt: Map<String, VideoItem?>, l: Map<String, Boolean>) {
+        if (l.isEmpty()) return
+        ytLive = HashMap(yt)
+        live = HashMap(l)
+        at = System.currentTimeMillis()
     }
 }

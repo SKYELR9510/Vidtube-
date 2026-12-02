@@ -124,7 +124,9 @@ fun buildHomeChips(): List<HomeChip> =
     listOf(HomeChip("todo", "Todo", Icons.Outlined.Apps), HomeChip("subs", "Suscripciones", Icons.Outlined.Subscriptions)) + fixedChips
 
 /** Contenido de una categoría del Inicio (todas menos "Todo"). */
-suspend fun loadChip(id: String): PagedResult = when {
+suspend fun loadChip(id: String): PagedResult = Library.awaitLoaded().let { loadChipNow(id) }
+
+private suspend fun loadChipNow(id: String): PagedResult = when {
     id == "tvabierta" -> PagedResult(emptyList(), null)
     id.startsWith("i:") -> Repository.freshSearch(id.removePrefix("i:"))
     id == "subs" -> PagedResult(
@@ -177,18 +179,21 @@ class HomeViewModel : ViewModel() {
      * suscripciones + algunas tendencias para descubrir cosas nuevas.
      */
     private suspend fun loadMix(): PagedResult = coroutineScope {
+        // Suscripciones, historial e intereses se leen del disco en segundo plano al abrir la app
+        Library.awaitLoaded()
         // Cada parte tiene un tiempo máximo: si algo tarda, se muestra lo que ya llegó
         val subsJob = async {
             withTimeoutOrNull(7_000) {
                 runCatching { Repository.subscriptionFeed(Library.subscriptions.value.take(40)) }.getOrNull()
             }.orEmpty()
         }
+        // Las tendencias son relleno: no se espera tanto por ellas como por lo personal
         val musicJob = async {
-            withTimeoutOrNull(7_000) { runCatching { Repository.kiosk("trending_music") } }
+            withTimeoutOrNull(3_500) { runCatching { Repository.kiosk("trending_music") } }
                 ?: Result.failure(Exception("Sin respuesta"))
         }
         val gamingJob = async {
-            withTimeoutOrNull(7_000) { runCatching { Repository.kiosk("trending_gaming") } }
+            withTimeoutOrNull(3_500) { runCatching { Repository.kiosk("trending_gaming") } }
                 ?: Result.failure(Exception("Sin respuesta"))
         }
 
@@ -291,7 +296,6 @@ fun HomeScreen(
         val historyNow by Library.history.collectAsState()
         val showTip = vm.selected == "todo" && subsNow.isEmpty() && historyNow.size < 3
         // Destacado + fila de Tendencias arriba (cuando ya hay suficientes videos)
-        val videos = paged.items.filterIsInstance<FeedEntry.Video>().map { it.video }
         val featured = paged.items.isNotEmpty()
         val tip: LazyListScope.() -> Unit = {
             if (showTip) {

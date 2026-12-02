@@ -119,6 +119,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         NowPlaying.saveCurrentPosition()
+        // Lo que quedó pendiente de guardar se escribe ya (por si Android cierra la app)
+        Library.flushNow()
         // Los Shorts no suenan en segundo plano
         if (PlayerHolder.shortsMode && !isChangingConfigurations) PlayerHolder.playerOrNull?.pause()
         val keepPlaying = Library.settings.value.backgroundPlay || isInPictureInPictureMode

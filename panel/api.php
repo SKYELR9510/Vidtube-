@@ -5,7 +5,8 @@ require __DIR__ . '/lib.php';
 // Lectura de enlaces para la app Vidtube.
 //   GET api.php?key=CLAVE  → {"version": "...", "titles": [{kind, tmdb_id, title, year, poster, links:[{name,url}]}]}
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+// La app guarda la respuesta y pregunta si cambió (ETag): si no cambió, no se envía de nuevo
+header('Cache-Control: private, no-cache');
 
 $c = cfg();
 $key = (string)($_GET['key'] ?? ($_SERVER['HTTP_X_VIDTUBE_KEY'] ?? ''));
@@ -14,6 +15,21 @@ if (strlen($api) < 24 || starts_with($api, 'CAMBIA_ESTO') || !hash_equals($api, 
     usleep(300000);
     http_response_code(401);
     echo json_encode(['error' => 'Clave incorrecta']);
+    exit;
+}
+
+// Firma barata de los datos: última edición, cantidad e id mayor de cada tabla
+$pdo = db();
+$sig = '';
+foreach (['vt_links', 'vt_channels'] as $tbl) {
+    $r = $pdo->query("SELECT COALESCE(MAX(updated_at), ''), COUNT(*), COALESCE(MAX(id), 0) FROM $tbl")->fetch(PDO::FETCH_NUM);
+    $sig .= implode('/', $r) . '|';
+}
+$etag = '"' . md5($sig . 'v1') . '"';
+header('ETag: ' . $etag);
+$ifNone = (string)($_SERVER['HTTP_IF_NONE_MATCH'] ?? '');
+if ($ifNone !== '' && in_array($etag, array_map(function ($t) { return trim(preg_replace('/^W\//', '', trim($t))); }, explode(',', $ifNone)), true)) {
+    http_response_code(304);
     exit;
 }
 

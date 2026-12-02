@@ -30,6 +30,10 @@ function db(): PDO {
     } catch (PDOException $e) {
         throw new RuntimeException('No se pudo conectar con la base de datos. Revisa db_dsn, db_user y db_pass en config.php. Detalle: ' . $e->getMessage());
     }
+    // Crear tablas y columnas solo la primera vez (antes se revisaba en cada visita y en cada
+    // consulta de la app). La marca depende de la base configurada: si cambias de base, se vuelve a revisar.
+    $flag = __DIR__ . '/.schema-v3-' . substr(md5((string)$c['db_dsn']), 0, 12);
+    if (is_file($flag)) return $pdo;
     $sqlite = starts_with((string)$c['db_dsn'], 'sqlite:');
     $pdo->exec($sqlite
         ? "CREATE TABLE IF NOT EXISTS vt_links (
@@ -62,6 +66,7 @@ function db(): PDO {
         try { $pdo->query("SELECT $col FROM vt_channels LIMIT 1"); }
         catch (PDOException $e) { $pdo->exec("ALTER TABLE vt_channels ADD COLUMN $col $type"); }
     }
+    @touch($flag);   // si la carpeta no permite escribir, simplemente se revisa cada vez (como antes)
     return $pdo;
 }
 

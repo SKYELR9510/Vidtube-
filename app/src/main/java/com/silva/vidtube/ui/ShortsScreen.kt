@@ -121,6 +121,7 @@ class ShortsViewModel : ViewModel() {
         error = null
         viewModelScope.launch {
             try {
+                Library.awaitLoaded()
                 val t = topics()
                 val subs = Library.subscriptions.value
                 val before = items.size

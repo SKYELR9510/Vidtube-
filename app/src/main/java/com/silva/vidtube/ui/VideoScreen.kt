@@ -455,6 +455,12 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
     var comments by remember(video.url) { mutableStateOf<List<Comment>?>(null) }
     var commentCount by remember(video.url) { mutableStateOf(-1) }
     LaunchedEffect(video.url) {
+        // Primero que arranque el video: los comentarios no compiten con él por la conexión
+        kotlinx.coroutines.withTimeoutOrNull(3_000) {
+            while (com.silva.vidtube.player.PlayerHolder.playerOrNull?.playbackState != com.google.android.exoplayer2.Player.STATE_READY) {
+                kotlinx.coroutines.delay(150)
+            }
+        }
         runCatching { Repository.comments(video.url) }
             .onSuccess { (list, count) ->
                 comments = list

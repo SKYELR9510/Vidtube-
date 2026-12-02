@@ -2,6 +2,13 @@ package com.silva.vidtube.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,6 +18,33 @@ import org.json.JSONObject
 /** Todo lo personal se guarda solo en el celular: suscripciones, historial, ver más tarde y ajustes. */
 object Library {
     private lateinit var prefs: SharedPreferences
+    /** Posiciones aparte: se guardan cada 10 s y así no se reescribe todo el historial cada vez. */
+    private lateinit var posPrefs: SharedPreferences
+
+    /**
+     * Todo lo que se lee y escribe en disco pasa por un solo hilo de fondo, en orden:
+     * la pantalla nunca espera a que se convierta el historial a JSON ni a que se escriba el archivo.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /** Se completa cuando terminó de leerse lo guardado (se lee en segundo plano al abrir la app). */
+    private val loaded = CompletableDeferred<Unit>()
+
+    /** Para cargas en segundo plano (Inicio, Suscripciones…): espera sin bloquear. */
+    suspend fun awaitLoaded() = loaded.await()
+
+    /**
+     * Para las funciones normales: si alguien las usa en los primeros milisegundos (antes de
+     * terminar de leer), espera a la lectura para no pisar lo guardado. Luego no cuesta nada.
+     */
+    private fun ensureLoaded() {
+        if (!loaded.isCompleted) runBlocking { loaded.await() }
+    }
+
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, Pair<SharedPreferences, () -> String>>()
+    /** Hay una escritura programada (se apaga justo antes de escribir: lo que llegue después programa otra). */
+    private val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val _subscriptions = MutableStateFlow<List<ChannelItem>>(emptyList())
     val subscriptions: StateFlow<List<ChannelItem>> = _subscriptions.asStateFlow()
@@ -31,6 +65,7 @@ object Library {
     private val _searches = MutableStateFlow<List<String>>(emptyList())
     val searches: StateFlow<List<String>> = _searches.asStateFlow()
 
+    /** Se usa desde el hilo principal; la lectura inicial (en otro hilo) va sincronizada. */
     private val positions = LinkedHashMap<String, Long>()
 
     /** Grupos de videos relacionados a lo último que viste (para el Inicio "Para ti"). */
@@ -48,14 +83,8 @@ object Library {
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("vidtube_library", Context.MODE_PRIVATE)
-        _subscriptions.value = readArray("subscriptions").map { ChannelItem.fromJson(it) }
-        _history.value = readArray("history").map { VideoItem.fromJson(it) }
-        _watchLater.value = readArray("watch_later").map { VideoItem.fromJson(it) }
-        _liked.value = readArray("liked").map { VideoItem.fromJson(it) }
-        _searches.value = runCatching {
-            val arr = JSONArray(prefs.getString("searches", "[]") ?: "[]")
-            (0 until arr.length()).map { arr.getString(it) }
-        }.getOrDefault(emptyList())
+        posPrefs = context.getSharedPreferences("vidtube_positions", Context.MODE_PRIVATE)
+        // Solo los ajustes hacen falta antes del primer cuadro (tema claro/oscuro, calidad…)
         _settings.value = Settings(
             quality = prefs.getInt("quality", 720),
             backgroundPlay = prefs.getBoolean("background_play", true),
@@ -64,6 +93,21 @@ object Library {
             autoplay = prefs.getBoolean("autoplay", true),
             lightMode = prefs.getBoolean("light_mode", false),
         )
+        // Listas e historial: se leen y convierten en segundo plano
+        io.launch {
+            try { loadAll() } finally { loaded.complete(Unit) }
+        }
+    }
+
+    private fun loadAll() {
+        _subscriptions.value = readArray("subscriptions").map { ChannelItem.fromJson(it) }
+        _history.value = readArray("history").map { VideoItem.fromJson(it) }
+        _watchLater.value = readArray("watch_later").map { VideoItem.fromJson(it) }
+        _liked.value = readArray("liked").map { VideoItem.fromJson(it) }
+        _searches.value = runCatching {
+            val arr = JSONArray(prefs.getString("searches", "[]") ?: "[]")
+            (0 until arr.length()).map { arr.getString(it) }
+        }.getOrDefault(emptyList())
         recommendationBatches = runCatching {
             val arr = JSONArray(prefs.getString("recommendations", "[]") ?: "[]")
             (0 until arr.length()).map { i ->
@@ -71,23 +115,65 @@ object Library {
                 (0 until b.length()).map { VideoItem.fromJson(b.getJSONObject(it)) }
             }
         }.getOrDefault(emptyList())
+        // Versiones anteriores guardaban las posiciones junto al historial: se mudan una vez
+        val legacy = prefs.getString("positions", null)
+        val rawPositions = posPrefs.getString("positions", null) ?: legacy ?: "{}"
         runCatching {
-            val o = JSONObject(prefs.getString("positions", "{}") ?: "{}")
-            o.keys().forEach { positions[it] = o.getLong(it) }
+            val o = JSONObject(rawPositions)
+            synchronized(positions) { o.keys().forEach { positions[it] = o.getLong(it) } }
+        }
+        if (legacy != null) {
+            posPrefs.edit().putString("positions", rawPositions).apply()
+            prefs.edit().remove("positions").apply()
         }
     }
 
+    /**
+     * Guarda en segundo plano y agrupa: si la misma lista cambia varias veces seguidas,
+     * se convierte y escribe una sola vez (como mucho cada 1,5 s).
+     */
+    private fun persist(p: SharedPreferences, key: String, produce: () -> String) {
+        pending[key] = p to produce
+        if (!flushScheduled.compareAndSet(false, true)) return
+        io.launch {
+            delay(1_500)
+            flushScheduled.set(false)
+            flushPending()
+        }
+    }
+
+    private fun flushPending() {
+        val byFile = HashMap<SharedPreferences, SharedPreferences.Editor>()
+        pending.keys.toList().forEach { k ->
+            val (p, produce) = pending.remove(k) ?: return@forEach
+            val text = runCatching { produce() }.getOrNull() ?: return@forEach
+            byFile.getOrPut(p) { p.edit() }.putString(k, text)
+        }
+        byFile.values.forEach { it.apply() }
+    }
+
+    /** Escribe ya lo pendiente (al salir de la app, para no perder lo último). */
+    fun flushNow() {
+        if (pending.isEmpty()) return
+        io.launch { flushPending() }
+    }
+
     // ---------- Suscripciones ----------
-    fun isSubscribed(url: String?) = url != null && _subscriptions.value.any { sameChannel(it.url, url) }
+    fun isSubscribed(url: String?): Boolean {
+        ensureLoaded()
+        return url != null && _subscriptions.value.any { sameChannel(it.url, url) }
+    }
 
     fun toggleSubscription(channel: ChannelItem) {
+        ensureLoaded()
         val current = _subscriptions.value
         _subscriptions.value = if (current.any { sameChannel(it.url, channel.url) }) {
             current.filterNot { sameChannel(it.url, channel.url) }
         } else {
             (current + channel).sortedBy { it.name.lowercase() }
         }
-        writeArray("subscriptions", _subscriptions.value.map { it.toJson() })
+        val list = _subscriptions.value
+        persist(prefs, "subscriptions") { JSONArray().apply { list.forEach { put(it.toJson()) } }.toString() }
     }
 
     private fun sameChannel(a: String, b: String) =
@@ -96,23 +182,27 @@ object Library {
     // ---------- Historial ----------
     fun addToHistory(video: VideoItem) {
         if (!_settings.value.saveHistory) return
+        ensureLoaded()
         _history.value = (listOf(video) + _history.value.filterNot { it.url == video.url }).take(300)
-        writeArray("history", _history.value.map { it.toJson() })
+        writeVideos("history", _history.value)
     }
 
     fun removeFromHistory(url: String) {
+        ensureLoaded()
         _history.value = _history.value.filterNot { it.url == url }
-        writeArray("history", _history.value.map { it.toJson() })
+        writeVideos("history", _history.value)
     }
 
     fun clearHistory() {
+        ensureLoaded()
         _history.value = emptyList()
         _searches.value = emptyList()
         recommendationBatches = emptyList()
-        prefs.edit().putString("searches", "[]").putString("recommendations", "[]").apply()
-        positions.clear()
-        writeArray("history", emptyList())
-        prefs.edit().putString("positions", "{}").apply()
+        synchronized(positions) { positions.clear() }
+        persist(prefs, "searches") { "[]" }
+        persist(prefs, "recommendations") { "[]" }
+        persist(posPrefs, "positions") { "{}" }
+        writeVideos("history", emptyList())
     }
 
     // ---------- Recomendaciones "Para ti" ----------
@@ -120,14 +210,18 @@ object Library {
         if (!_settings.value.saveHistory) return
         val batch = related.filter { !it.isLive && !it.isShort && it.durationSec != 0L }.take(15)
         if (batch.isEmpty()) return
+        ensureLoaded()
         recommendationBatches = (listOf(batch) + recommendationBatches).take(12)
-        val arr = JSONArray()
-        recommendationBatches.forEach { b ->
-            val inner = JSONArray()
-            b.forEach { inner.put(it.toJson()) }
-            arr.put(inner)
+        val snapshot = recommendationBatches
+        persist(prefs, "recommendations") {
+            val arr = JSONArray()
+            snapshot.forEach { b ->
+                val inner = JSONArray()
+                b.forEach { inner.put(it.toJson()) }
+                arr.put(inner)
+            }
+            arr.toString()
         }
-        prefs.edit().putString("recommendations", arr.toString()).apply()
     }
 
     /**
@@ -135,6 +229,7 @@ object Library {
      * y quita lo que ya viste.
      */
     fun forYou(seed: Long): List<VideoItem> {
+        ensureLoaded()
         val watched = _history.value.map { it.url }.toHashSet()
         val random = java.util.Random(seed)
         val queues = recommendationBatches.map { b ->
@@ -157,6 +252,7 @@ object Library {
      * Ej.: buscaste "cumbia" → categoría "Cumbia"; ves mucho a "Orquesta La Bella Luz" → esa.
      */
     fun interests(max: Int = 5): List<Interest> {
+        ensureLoaded()
         val out = LinkedHashMap<String, Interest>()
         _searches.value.take(8).forEach { q ->
             val clean = q.trim()
@@ -179,43 +275,60 @@ object Library {
     // ---------- Búsquedas recientes ----------
     fun addSearch(query: String) {
         if (!_settings.value.saveHistory) return
+        ensureLoaded()
         _searches.value = (listOf(query) + _searches.value.filterNot { it.equals(query, true) }).take(15)
-        val arr = JSONArray()
-        _searches.value.forEach { arr.put(it) }
-        prefs.edit().putString("searches", arr.toString()).apply()
+        val list = _searches.value
+        persist(prefs, "searches") { JSONArray().apply { list.forEach { put(it) } }.toString() }
     }
 
     // ---------- Ver más tarde ----------
-    fun isInWatchLater(url: String) = _watchLater.value.any { it.url == url }
+    fun isInWatchLater(url: String): Boolean {
+        ensureLoaded()
+        return _watchLater.value.any { it.url == url }
+    }
 
     fun toggleWatchLater(video: VideoItem): Boolean {
+        ensureLoaded()
         val added = !isInWatchLater(video.url)
         _watchLater.value = if (added) listOf(video) + _watchLater.value
         else _watchLater.value.filterNot { it.url == video.url }
-        writeArray("watch_later", _watchLater.value.map { it.toJson() })
+        writeVideos("watch_later", _watchLater.value)
         return added
     }
 
-    fun isLiked(url: String) = _liked.value.any { it.url == url }
+    fun isLiked(url: String): Boolean {
+        ensureLoaded()
+        return _liked.value.any { it.url == url }
+    }
 
     fun toggleLike(video: VideoItem): Boolean {
+        ensureLoaded()
         val added = !isLiked(video.url)
         _liked.value = if (added) listOf(video) + _liked.value else _liked.value.filterNot { it.url == video.url }
-        writeArray("liked", _liked.value.map { it.toJson() })
+        writeVideos("liked", _liked.value)
         return added
     }
 
     // ---------- Posición de reproducción (continuar donde te quedaste) ----------
-    fun position(url: String): Long = positions[url] ?: 0L
+    fun position(url: String): Long {
+        ensureLoaded()
+        return synchronized(positions) { positions[url] } ?: 0L
+    }
 
     fun savePosition(url: String, positionMs: Long, durationMs: Long) {
-        // Si ya casi terminó, al volver empieza desde el inicio
-        if (durationMs > 0 && positionMs > durationMs - 15_000) positions.remove(url)
-        else if (positionMs > 5_000) positions[url] = positionMs
-        while (positions.size > 400) positions.remove(positions.keys.first())
-        val o = JSONObject()
-        positions.forEach { (k, v) -> o.put(k, v) }
-        prefs.edit().putString("positions", o.toString()).apply()
+        ensureLoaded()
+        val snapshot = synchronized(positions) {
+            // Si ya casi terminó, al volver empieza desde el inicio
+            if (durationMs > 0 && positionMs > durationMs - 15_000) positions.remove(url)
+            else if (positionMs > 5_000) positions[url] = positionMs
+            while (positions.size > 400) positions.remove(positions.keys.first())
+            LinkedHashMap(positions)
+        }
+        persist(posPrefs, "positions") {
+            val o = JSONObject()
+            snapshot.forEach { (k, v) -> o.put(k, v) }
+            o.toString()
+        }
     }
 
     // ---------- Ajustes ----------
@@ -237,9 +350,7 @@ object Library {
         (0 until arr.length()).map { arr.getJSONObject(it) }
     }.getOrDefault(emptyList())
 
-    private fun writeArray(key: String, items: List<JSONObject>) {
-        val arr = JSONArray()
-        items.forEach { arr.put(it) }
-        prefs.edit().putString(key, arr.toString()).apply()
-    }
+    /** La lista es inmutable: se puede convertir a JSON en el hilo de fondo sin copiarla. */
+    private fun writeVideos(key: String, items: List<VideoItem>) =
+        persist(prefs, key) { JSONArray().apply { items.forEach { put(it.toJson()) } }.toString() }
 }

@@ -40,10 +40,12 @@ fun FeedList(
         kotlinx.coroutines.delay(800)
         firstVideos.forEach { com.silva.vidtube.data.Repository.warm(it) }
     }
+    // Se recalculan solo cuando cambia la lista (no en cada recomposición)
+    val items = paged.items
+    val shown = androidx.compose.runtime.remember(items, skip) { items.drop(skip) }
+    val rows = androidx.compose.runtime.remember(shown, columns) { if (columns > 1) feedRows(shown, columns) else emptyList() }
     LazyColumn(modifier.fillMaxSize(), state = state) {
         header?.invoke(this)
-        val items = paged.items
-        val shown = items.drop(skip)
         if (columns <= 1) {
             itemsIndexed(shown, key = { _, e -> e.key }) { i, entry ->
                 val index = i + skip
@@ -54,7 +56,6 @@ fun FeedList(
             }
         } else {
             // Tablet: cuadrícula de videos (los canales ocupan toda la fila)
-            val rows = feedRows(shown, columns)
             itemsIndexed(rows, key = { _, r -> r.first().key }) { i, row ->
                 if (i >= rows.size - 2 && paged.canLoadMore) {
                     LaunchedEffect(items.size) { paged.loadMore() }

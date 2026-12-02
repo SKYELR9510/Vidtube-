@@ -4,7 +4,7 @@ RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # Nadie puede abrir la configuración, la librería ni bases locales
-<FilesMatch "^(config\.php|config\.example\.php|lib\.php|.*\.sqlite|README\.md)$">
+<FilesMatch "^(config\.php|config\.example\.php|lib\.php|.*\.sqlite|README\.md|\.schema-.*)$">
     Require all denied
 </FilesMatch>
 

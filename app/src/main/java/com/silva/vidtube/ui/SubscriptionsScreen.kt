@@ -40,6 +40,7 @@ import com.silva.vidtube.data.VideoItem
 class SubscriptionsViewModel : ViewModel() {
     var lastCount = -1
     val feed = Paged(viewModelScope, cacheKey = "subs") {
+        Library.awaitLoaded()
         val videos = Repository.subscriptionFeed(Library.subscriptions.value)
         PagedResult(videos.map { FeedEntry.Video(it) }, null)
     }
