@@ -302,12 +302,14 @@ fun VideoShelf(
     onChannel: ((String) -> Unit)? = null,
     resume: Boolean = false,
 ) {
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val cardW = Adaptive.shelfCardWidth(screenW, if (resume) 240 else 220).dp
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(videos, key = { it.url }) { v ->
-            Column(Modifier.width(if (resume) 240.dp else 220.dp).clip(RoundedCornerShape(14.dp)).clickable { onVideo(v) }) {
+            Column(Modifier.width(cardW).clip(RoundedCornerShape(14.dp)).clickable { onVideo(v) }) {
                 // Miniatura limpia: duración y barra de progreso coral en el borde inferior
                 Thumbnail(v, Modifier.fillMaxWidth().aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
                 Row(Modifier.padding(top = VSpace.xs)) {

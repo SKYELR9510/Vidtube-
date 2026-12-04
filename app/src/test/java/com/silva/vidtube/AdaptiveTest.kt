@@ -19,7 +19,11 @@ class AdaptiveTest {
         assertEquals(2, Adaptive.columnsFor(600))   // tablet pequeña vertical
         assertEquals(2, Adaptive.columnsFor(800))   // tablet vertical
         assertEquals(3, Adaptive.columnsFor(1024))
-        assertEquals(4, Adaptive.columnsFor(1280))  // tablet horizontal
+        assertEquals(3, Adaptive.columnsFor(1280))  // tablet horizontal: máximo 3
+        assertEquals(3, Adaptive.columnsFor(1920))  // radio del carro / pantalla ancha
+        // Filas deslizables: tamaño normal en celular, ~3 tarjetas en pantallas anchas
+        assertEquals(240, Adaptive.shelfCardWidth(411, 240))
+        assertEquals(380, Adaptive.shelfCardWidth(1276, 240))
         assertFalse(Adaptive.isTablet(411))
         assertTrue(Adaptive.isTablet(600))
         assertFalse(Adaptive.twoPane(800))
