@@ -48,9 +48,18 @@ object KidsFallback {
 
     /** ¿Vale la pena intentar el plan B con este error? */
     fun applies(e: Throwable): Boolean =
-        e is ContentNotAvailableException &&
-            e.javaClass == ContentNotAvailableException::class.java &&
-            (e.message ?: "").contains("UNPLAYABLE", ignoreCase = true)
+        isBotCheck(e) || (
+            e is ContentNotAvailableException &&
+                e.javaClass == ContentNotAvailableException::class.java &&
+                (e.message ?: "").contains("UNPLAYABLE", ignoreCase = true)
+            )
+
+    /**
+     * "Confirma que no eres un bot": YouTube desconfía de la red y bloquea al cliente de NewPipe
+     * (visionOS), pero suele seguir entregando el video al cliente de TV. Mismo plan B.
+     */
+    fun isBotCheck(e: Throwable): Boolean =
+        e is org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 
     /** Pide el video como Smart TV y arma un StreamInfo como el que da el extractor. */
     fun load(url: String): StreamInfo {

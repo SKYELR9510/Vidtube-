@@ -416,12 +416,15 @@ object Repository {
         try {
             StreamInfo.getInfo(yt, url)
         } catch (e: Exception) {
-            // Videos "hechos para niños": YouTube los bloquea al cliente normal; probamos el plan B
+            // Videos "hechos para niños" o "confirma que no eres un bot": YouTube bloquea al
+            // cliente normal; probamos el plan B (cliente de TV)
             if (KidsFallback.applies(e)) {
                 try {
                     KidsFallback.load(url)
                 } catch (fallback: Exception) {
-                    android.util.Log.w("Vidtube", "Plan B para videos de niños falló", fallback)
+                    android.util.Log.w("Vidtube", "Plan B (TV) falló", fallback)
+                    // Si la TV también está bloqueada, se muestra el aviso original de YouTube
+                    if (KidsFallback.isBotCheck(e)) throw e
                     // Mostramos el motivo del plan B para poder diagnosticarlo
                     throw ContentNotAvailableException(
                         if (fallback is ContentNotAvailableException) fallback.message
