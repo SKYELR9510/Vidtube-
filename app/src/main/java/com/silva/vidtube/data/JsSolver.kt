@@ -97,8 +97,13 @@ object JsSolver {
     private fun runInWebView(context: Context, inputJson: String): String {
         val lib = libJs ?: context.assets.open("ejs/yt.solver.lib.min.js").bufferedReader().readText().also { libJs = it }
         val core = coreJs ?: context.assets.open("ejs/yt.solver.core.min.js").bufferedReader().readText().also { coreJs = it }
-        val script = lib + "\n;Object.assign(globalThis, lib);\n" + core + "\n;" +
-            "(function(){try{return JSON.stringify(jsc(JSON.parse(VidtubeBridge.input())));}" +
+        // ejs 0.9.0 o más nuevo: el núcleo pide sus librerías con require() y se llama con jsc.default
+        val script = lib + "\n;Object.assign(globalThis, lib.lib ?? lib);\n" +
+            "function require(n){var r=(lib.lib??lib)[n];if(!r)throw 'Missing library: '+n;return r;}\n" +
+            "if(typeof structuredClone!=='function'){globalThis.structuredClone=function(x){return JSON.parse(JSON.stringify(x));};}\n" +
+            core + "\n;" +
+            "(function(){try{var f=typeof jsc==='function'?jsc:jsc.default;" +
+            "return JSON.stringify(f(JSON.parse(VidtubeBridge.input())));}" +
             "catch(e){return JSON.stringify({type:'error',error:String(e&&e.stack||e)});}})()"
 
         val latch = CountDownLatch(1)
