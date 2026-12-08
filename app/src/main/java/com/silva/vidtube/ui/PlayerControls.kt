@@ -360,8 +360,13 @@ fun PlayerControls(
                 Row(
                     Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 60.dp else if (fullscreen) 90.dp else 34.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 36.dp else if (fullscreen) 56.dp else 16.dp),
                 ) {
+                    // ⏮ video anterior (o vuelve al inicio si ya avanzó unos segundos)
+                    val skipSize = if (compact) 44.dp else if (fullscreen) 50.dp else 38.dp
+                    GlassButton(Icons.Filled.SkipPrevious, "Video anterior", skipSize, enabled = onPrevious != null) {
+                        onPrevious?.invoke(); poke()
+                    }
                     GlassButton(Icons.Outlined.Replay10, "Retroceder 10 s", if (compact) 50.dp else if (fullscreen) 58.dp else 42.dp) { seekBy(-10_000) }
                     if (buffering && wantsPlay) {
                         Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
@@ -378,6 +383,10 @@ fun PlayerControls(
                         }
                     }
                     GlassButton(Icons.Outlined.Forward10, "Adelantar 10 s", if (compact) 50.dp else if (fullscreen) 58.dp else 42.dp) { seekBy(10_000) }
+                    // ⏭ siguiente video (el de «A continuación»); apagado si aún no hay uno
+                    GlassButton(Icons.Filled.SkipNext, "Siguiente video", skipSize, enabled = onNext != null) {
+                        onNext?.invoke(); poke()
+                    }
                 }
 
                 // Abajo: tiempo, calidad y barra neón
@@ -530,17 +539,17 @@ fun NeonSeekBar(
 
 /** Botón redondo de cristal (fondo translúcido con borde claro). */
 @Composable
-private fun GlassButton(icon: ImageVector, label: String, size: Dp, onClick: () -> Unit) {
+private fun GlassButton(icon: ImageVector, label: String, size: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         Modifier
             .size(size)
             .clip(CircleShape)
             .background(Color(0x99090B12))
             .border(1.dp, Color(0x29FFFFFF), CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(size * 0.56f))
+        Icon(icon, label, tint = if (enabled) Color.White else Color(0x59FFFFFF), modifier = Modifier.size(size * 0.56f))
     }
 }
 
