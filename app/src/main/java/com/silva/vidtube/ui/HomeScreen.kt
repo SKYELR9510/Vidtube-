@@ -251,6 +251,7 @@ fun HomeScreen(
     onMovie: (Long, Boolean) -> Unit = { _, _ -> },
     onWeb: (String, String) -> Unit = { _, _ -> },
     onTv: () -> Unit = {},
+    onFind: () -> Unit = onSearch,
     vm: HomeViewModel = viewModel(),
     moviesVm: MoviesViewModel = viewModel(),
 ) {
@@ -273,7 +274,7 @@ fun HomeScreen(
     }
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
-        // Cabecera mínima: logo y perfil (la búsqueda vive en Explorar, al alcance del pulgar)
+        // Cabecera mínima: logo y perfil (el buscador va abajo, al alcance del pulgar)
         VTopBar(leading = { VidtubeLogo() }) {
             ProfileButton(onLibrary = onLibrary, onSettings = onSettings)
         }
@@ -343,7 +344,7 @@ fun HomeScreen(
         PullToRefreshBox(
             isRefreshing = paged.refreshing,
             onRefresh = { com.silva.vidtube.data.Repository.clearSubscriptionCache(); paged.refresh(); if (moviesChip || seriesChip) moviesVm.load(tv = seriesChip, force = true) },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
             key(vm.selected) {
                 val listState = rememberLazyListState()
@@ -363,6 +364,31 @@ fun HomeScreen(
                     skip = 0,
                 )
             }
+        }
+        // Buscador fijo abajo (el mismo de antes en Explorar): al tocarlo se abre con el teclado listo
+        HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
+    }
+}
+
+/** Barra «Buscar» del Inicio: se ve igual que el buscador y abre la búsqueda. */
+@Composable
+fun HomeSearchBar(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .height(52.dp)
+            .clip(RoundedCornerShape(50))
+            .background(VColors.Raise)
+            .border(1.dp, VColors.Divider, RoundedCornerShape(50))
+            .clickable(onClickLabel = "Buscar", onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Search, null, tint = VColors.Secondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Buscar videos, canales, música…", color = VColors.Secondary, fontSize = 15.sp)
         }
     }
 }

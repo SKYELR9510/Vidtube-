@@ -75,6 +75,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** El botón de buscar del Inicio pide abrir la búsqueda con el teclado listo. */
+object SearchLaunch {
+    @Volatile var focusNext = false
+}
+
 class SearchViewModel : ViewModel() {
     var text by mutableStateOf("")
     var submitted by mutableStateOf<String?>(null)
@@ -149,6 +154,8 @@ fun SearchScreen(
     onMovie: (Long, Boolean) -> Unit = { _, _ -> },
     onSettings: () -> Unit = {},
     onTv: () -> Unit = {},
+    /** Explorar (pestaña): solo categorías, sin buscador. Si es false, es la búsqueda que abre el Inicio. */
+    explore: Boolean = false,
     vm: SearchViewModel = viewModel(),
     moviesVm: MoviesViewModel = viewModel(),
 ) {
@@ -158,7 +165,14 @@ fun SearchScreen(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    // El teclado no se abre solo: así se ven las categorías (tocar la barra para escribir)
+    // Al abrir desde el buscador del Inicio, el teclado queda listo para escribir
+    LaunchedEffect(Unit) {
+        if (SearchLaunch.focusNext) {
+            SearchLaunch.focusNext = false
+            kotlinx.coroutines.delay(150)
+            runCatching { focus.requestFocus() }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
         // Cabecera: título de la sección o lo que se buscó
@@ -168,13 +182,17 @@ fun SearchScreen(
         ) {
             if (vm.submitted != null) {
                 IconButton(onClick = { vm.onTextChange("") }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver a Explorar", tint = VColors.Text)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, if (explore) "Volver a Explorar" else "Volver", tint = VColors.Text)
+                }
+            } else if (!explore) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver al Inicio", tint = VColors.Text)
                 }
             } else {
                 Spacer(Modifier.width(16.dp))
             }
             Text(
-                vm.submitted ?: "Explorar",
+                vm.submitted ?: if (explore) "Explorar" else "Buscar",
                 color = VColors.Text,
                 fontSize = if (vm.submitted != null) 18.sp else 24.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -271,7 +289,8 @@ fun SearchScreen(
             }
         }
         }
-        Row(
+        // El buscador vive en el Inicio; Explorar queda solo con categorías
+        if (!explore) Row(
             Modifier
                 .fillMaxWidth()
                 .imePadding()

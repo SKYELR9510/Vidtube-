@@ -168,7 +168,8 @@ fun VidtubeRoot(isInPip: Boolean) {
                             launchSingleTop = true
                             restoreState = true
                         }
-                    }, onMovie = openTitle, onWeb = openWeb, onTv = { nav.navigate("tv") { launchSingleTop = true } })
+                    }, onMovie = openTitle, onWeb = openWeb, onTv = { nav.navigate("tv") { launchSingleTop = true } },
+                        onFind = { nav.navigate("find") { launchSingleTop = true } })
                 }
                 composable("more/{id}/{title}") { entry ->
                     MoreScreen(
@@ -195,6 +196,15 @@ fun VidtubeRoot(isInPip: Boolean) {
                     SettingsScreen(onBack = { nav.popBackStack() }, onDownloads = { nav.navigate("downloads") })
                 }
                 composable("search") {
+                    SearchScreen(
+                        onBack = { nav.popBackStack() }, onVideo = openVideo, onChannel = openChannel,
+                        onMovie = openTitle, onSettings = openSettings,
+                        onTv = { nav.navigate("tv") { launchSingleTop = true } },
+                        explore = true,
+                    )
+                }
+                // Búsqueda que abre el buscador del Inicio
+                composable("find") {
                     SearchScreen(
                         onBack = { nav.popBackStack() }, onVideo = openVideo, onChannel = openChannel,
                         onMovie = openTitle, onSettings = openSettings,
