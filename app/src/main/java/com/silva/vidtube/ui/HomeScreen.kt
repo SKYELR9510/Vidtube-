@@ -273,8 +273,9 @@ fun HomeScreen(
     }
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
-        // Cabecera mínima: logo y perfil (la búsqueda vive en Explorar, al alcance del pulgar)
+        // Cabecera: logo, buscar y perfil
         VTopBar(leading = { VidtubeLogo() }) {
+            SearchButton { SearchLaunch.focusNext = true; onSearch() }
             ProfileButton(onLibrary = onLibrary, onSettings = onSettings)
         }
         UpdateBanner()
@@ -394,6 +395,17 @@ fun CategoryChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageV
 }
 
 /** Botón de perfil: Biblioteca, tema y Configuración. */
+/** Botón redondo de buscar, con el mismo estilo que el de perfil. */
+@Composable
+fun SearchButton(onClick: () -> Unit) {
+    Box(
+        Modifier.padding(start = 6.dp).size(38.dp).clip(CircleShape).background(VColors.Raise)
+            .border(1.dp, VColors.Divider, CircleShape)
+            .clickable(onClickLabel = "Buscar", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Outlined.Search, "Buscar", tint = VColors.Text, modifier = Modifier.size(21.dp)) }
+}
+
 @Composable
 fun ProfileButton(onLibrary: () -> Unit, onSettings: () -> Unit) {
     var open by androidx.compose.runtime.remember { mutableStateOf(false) }

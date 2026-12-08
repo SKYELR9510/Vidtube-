@@ -75,6 +75,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** El botón de buscar del Inicio pide abrir la búsqueda con el teclado listo. */
+object SearchLaunch {
+    @Volatile var focusNext = false
+}
+
 class SearchViewModel : ViewModel() {
     var text by mutableStateOf("")
     var submitted by mutableStateOf<String?>(null)
@@ -158,7 +163,15 @@ fun SearchScreen(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
-    // El teclado no se abre solo: así se ven las categorías (tocar la barra para escribir)
+    // Desde Explorar el teclado no se abre solo (así se ven las categorías);
+    // desde el botón de buscar del Inicio sí, para escribir de inmediato
+    LaunchedEffect(Unit) {
+        if (SearchLaunch.focusNext) {
+            SearchLaunch.focusNext = false
+            kotlinx.coroutines.delay(150)
+            runCatching { focus.requestFocus() }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
         // Cabecera: título de la sección o lo que se buscó
