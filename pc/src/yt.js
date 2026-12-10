@@ -14,6 +14,27 @@ Platform.shim.eval = async (data, env) => {
   return new Function(code)();
 };
 
+/**
+ * Caché de la sesión: usa la base del navegador (IndexedDB) y, si esa base falla
+ * (bloqueada, dañada o sin espacio), sigue en memoria en lugar de tumbar el Inicio.
+ */
+class SafeCache {
+  constructor() {
+    this.mem = new Map();
+    this.cache_dir = '';
+    try { this.disk = new UniversalCache(false); } catch (e) { this.disk = null; log('caché en memoria:', e && e.message); }
+  }
+  async #use(fn, fallback) {
+    if (this.disk) {
+      try { return await fn(this.disk); } catch (e) { log('caché en memoria:', (e && e.message) || String(e)); this.disk = null; }
+    }
+    return fallback();
+  }
+  get(key) { return this.#use((d) => d.get(key), () => this.mem.get(key)); }
+  set(key, value) { this.mem.set(key, value); return this.#use((d) => d.set(key, value), () => undefined); }
+  remove(key) { this.mem.delete(key); return this.#use((d) => d.remove(key), () => undefined); }
+}
+
 let yt = null;
 let ready = null;
 export const debug = [];
@@ -27,12 +48,12 @@ function log(...a) {
 export function init() {
   if (!ready) {
     ready = (async () => {
-      const opts = { lang: 'es', location: 'PE', cache: new UniversalCache(false), fetch: (input, initArg) => fetch(input, initArg) };
+      const opts = { lang: 'es', location: 'PE', cache: new SafeCache(), fetch: (input, initArg) => fetch(input, initArg) };
       try {
         yt = await Innertube.create({ ...opts, retrieve_player: true });
       } catch (e) {
         // Si YouTube cambió su reproductor y no se puede leer, igual arrancamos (búsqueda, canales y visionOS funcionan)
-        log('sesión sin reproductor web:', e.message);
+        log('sesión sin reproductor web:', (e && e.message) || String(e));
         yt = await Innertube.create({ ...opts, retrieve_player: false });
       }
       log('sesión lista');

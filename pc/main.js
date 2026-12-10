@@ -25,6 +25,19 @@ function isSafeExternal(url) {
   } catch { return false; }
 }
 
+// Una sola Vidtube abierta a la vez: si se abre otra, se muestra la que ya está.
+// (Dos copias a la vez se pelean por los datos guardados y el Inicio falla con "indexedDB request error")
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWin) return;
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
+  });
+}
+
 let mainWin = null;
 /** Solo la ventana principal de la app (cargada desde sus propios archivos) puede usar el puente. */
 const fromApp = (e) => !!mainWin && e.sender === mainWin.webContents && !!e.senderFrame && String(e.senderFrame.url).startsWith('file://');

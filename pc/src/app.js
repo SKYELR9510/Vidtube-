@@ -935,7 +935,7 @@ window.__vt = { go, debug: () => YT.debug, mini: () => !!mini, history: () => st
 
 // ---------- Arranque ----------
 (async () => {
-  try { await YT.init(); } catch (e) { console.error(e); YT.debug.push('No se pudo iniciar: ' + (e && e.message)); }
+  try { await YT.init(); } catch (e) { console.error(e); YT.debug.push('No se pudo iniciar: ' + ((e && e.message) || String(e))); }
   setTimeout(() => document.getElementById('splash')?.classList.add('hide'), 600);
   setTimeout(() => document.getElementById('splash')?.remove(), 1300);
   go('home');
