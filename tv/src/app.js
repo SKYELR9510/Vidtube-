@@ -19,9 +19,9 @@ function toast(msg) {
 }
 
 // ---------- Teclas del control remoto ----------
-const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8, PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, REW: 412, FF: 417, STOP: 413 };
+const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8, PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, REW: 412, FF: 417, STOP: 413, PREV: 10232, NEXT: 10233 };
 try {
-  window.tizen && tizen.tvinputdevice.registerKeyBatch(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaRewind', 'MediaFastForward', 'MediaStop']);
+  window.tizen && tizen.tvinputdevice.registerKeyBatch(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaRewind', 'MediaFastForward', 'MediaStop', 'MediaTrackPrevious', 'MediaTrackNext']);
 } catch (e) {}
 
 // ---------- Navegación con flechas (busca el elemento más cercano en esa dirección) ----------
@@ -422,6 +422,7 @@ async function checkTvUpdate() {
 // ---------- Reproductor a pantalla completa ----------
 shaka.polyfill.installAll();
 let wp = null; // estado del video abierto
+const trail = []; // videos vistos en esta sesión, para ⏮
 
 function fmt(s) {
   s = Math.max(0, Math.floor(s || 0));
@@ -457,9 +458,11 @@ async function openWatch(v, list) {
       <div class="w-top"><img src="assets/wordmark.png" class="w-logo"><div class="w-grow"></div><span class="w-badge"></span></div>
       <div class="w-title"><h1>${esc(v.title)}</h1><p class="w-sub">${esc(v.channel || '')}</p></div>
       <div class="w-center">
+        <button class="f glass skip prev">${icon('prev', 40)}</button>
         <button class="f glass side back10">${icon('replay10', 44)}</button>
         <button class="f glass main play">${icon('pause', 60)}</button>
         <button class="f glass side fwd10">${icon('forward10', 44)}</button>
+        <button class="f glass skip next off">${icon('next', 40)}</button>
       </div>
       <div class="w-bottom">
         <div class="w-time">0:00 / 0:00</div>
@@ -519,6 +522,16 @@ async function openWatch(v, list) {
     if (wp && wp.startedAt == null && video.currentTime > 0) wp.startedAt = video.currentTime;
   });
   video.addEventListener('ended', () => { if (store.settings.autoplay && wp && wp.next) openWatch(wp.next, wp.list); });
+  // ⏮ si ya avanzó unos segundos vuelve al inicio; si no, al video anterior. ⏭ el siguiente
+  if (!trail.length || trail[trail.length - 1].id !== v.id) trail.push(v);
+  if (trail.length > 30) trail.shift();
+  wp.prev = () => {
+    if (video.currentTime > 5 || trail.length < 2) { video.currentTime = 0; show(); return; }
+    trail.pop(); openWatch(trail.pop(), wp.list);
+  };
+  wp.goNext = () => { if (wp.next) openWatch(wp.next, wp.list); else flash('Aún no hay siguiente'); };
+  $('.prev').onclick = () => wp.prev();
+  $('.next').onclick = () => wp.goNext();
   $('.back10').onclick = () => wp.seek(-10);
   $('.fwd10').onclick = () => wp.seek(10);
   $('.play').onclick = () => wp.toggle();
@@ -599,6 +612,7 @@ async function openWatch(v, list) {
     $('.w-sub').textContent = [full.channel, mins, d.year].filter(Boolean).join(' • ');
     const watched = new Set(store.history.slice(0, 50).map((x) => x.id));
     wp.next = d.related.find((r) => !watched.has(r.id)) || d.related[0] || null;
+    $('.next').classList.toggle('off', !wp.next);
     if (wp.next) {
       const n = $('.next-card'); n.classList.remove('hidden');
       n.querySelector('img').src = wp.next.thumb; n.querySelector('b').textContent = wp.next.title;
@@ -646,6 +660,8 @@ document.addEventListener('keydown', (e) => {
     if (k === KEY.PLAYPAUSE) { wp.toggle(); return; }
     if (k === KEY.PLAY) { wp.video.play(); return; }
     if (k === KEY.PAUSE) { wp.video.pause(); return; }
+    if (k === KEY.PREV) { wp.prev(); return; }
+    if (k === KEY.NEXT) { wp.goNext(); return; }
     if (k === KEY.REW) { wp.seek(-10); return; }
     if (k === KEY.FF) { wp.seek(10); return; }
     if (k === KEY.STOP) { back(); return; }

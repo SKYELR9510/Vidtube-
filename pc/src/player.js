@@ -68,9 +68,11 @@ export function createPlayer(host, opts = {}) {
           <div class="vp-sub"></div>
         </div>
         <div class="vp-center">
+          <button class="glass g-skip vp-prev" title="Video anterior (Mayús+P)" aria-label="Video anterior">${icon('prev', 28)}</button>
           <button class="glass g-side vp-back10" title="Retroceder 10 s (←)">${icon('replay10', 30)}</button>
           <button class="glass g-main vp-play" title="Reproducir / pausa (espacio)">${icon('play', 44)}</button>
           <button class="glass g-side vp-fwd10" title="Adelantar 10 s (→)">${icon('forward10', 30)}</button>
+          <button class="glass g-skip vp-next" title="Siguiente video (Mayús+N)" aria-label="Siguiente video" disabled>${icon('next', 28)}</button>
         </div>
         <div class="vp-bottom">
           <div class="vp-row">
@@ -180,6 +182,12 @@ export function createPlayer(host, opts = {}) {
   $('.vp-play').onclick = togglePlay;
   $('.vp-back10').onclick = () => seekBy(-10);
   $('.vp-fwd10').onclick = () => seekBy(10);
+  // ⏮: si ya avanzó unos segundos vuelve al inicio; si no, al video anterior. ⏭: el de «A continuación»
+  const goPrev = () => { if (video.currentTime > 5 || !opts.onPrev) video.currentTime = 0; else opts.onPrev(); };
+  const goNext = () => { if (opts.onNext) opts.onNext(); };
+  $('.vp-prev').onclick = goPrev;
+  $('.vp-next').onclick = goNext;
+  const setNav = ({ next } = {}) => { $('.vp-next').disabled = !next; };
   $('.vp-fs').onclick = toggleFs;
   $('.vp-fs-top').onclick = toggleFs;
   $('.vp-exit').onclick = () => { if (isFs()) document.exitFullscreen(); else opts.onClose?.(); };
@@ -243,6 +251,8 @@ export function createPlayer(host, opts = {}) {
     if (tag === 'input' || tag === 'textarea') return;
     const k = e.key.toLowerCase();
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
+    else if (k === 'n' && e.shiftKey) { e.preventDefault(); goNext(); }
+    else if (k === 'p' && e.shiftKey) { e.preventDefault(); goPrev(); }
     else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); seekBy(-10); }
     else if (k === 'arrowright' || k === 'l') { e.preventDefault(); seekBy(10); }
     else if (k === 'f') toggleFs();
@@ -404,6 +414,7 @@ export function createPlayer(host, opts = {}) {
     video,
     load,
     setCinema,
+    setNav,
     get id() { return current?.id; },
     async destroy() {
       destroyed = true;

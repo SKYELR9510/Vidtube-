@@ -135,6 +135,8 @@ img { display: block; }
 .glass { display: grid; place-items: center; border-radius: 50%; color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.28), rgba(255,255,255,.08)); border: 2px solid rgba(255,255,255,.4); transition: transform .15s; }
 .glass.main { width: 160px; height: 160px; }
 .glass.side { width: 110px; height: 110px; }
+.glass.skip { width: 88px; height: 88px; background: rgba(0,0,0,.3); border-color: rgba(255,255,255,.25); }
+.glass.skip.off { opacity: .35; }
 .glass.focus { transform: scale(1.12); box-shadow: 0 0 0 5px #fff, 0 20px 40px rgba(0,0,0,.5); }
 .w-bottom { padding: 0 80px 50px; }
 .w-time { font-size: 30px; font-weight: 600; margin-bottom: 14px; }
@@ -178,7 +180,7 @@ img { display: block; }
 .set > * { margin-bottom: 16px; }
 .w-actions > * { margin-right: 22px; }
 .next-card img, .next-card > div { margin-right: 20px; }
-.w-center .side { margin: 0 130px; }
+.w-center .side { margin: 0 70px; }
 .card .thumb { height: 225px; }
 .card.short .thumb { height: 427px; }
 .w-related .card .thumb { height: 191px; }

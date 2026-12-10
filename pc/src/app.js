@@ -46,7 +46,7 @@ app.innerHTML = `
       <form class="searchbar" role="search">
         <span class="s-ic">${icon('search', 20)}</span>
         <input type="search" placeholder="Buscar videos, canales, música…" autocomplete="off" aria-label="Buscar">
-        <button type="submit" class="s-go" title="Buscar">${icon('search', 20)}<span>Buscar</span></button>
+        <button type="submit" class="s-go" title="Buscar" aria-label="Buscar"><span>Buscar</span>${icon('search', 20)}</button>
         <div class="suggest"></div>
       </form>
       <div class="top-right">
@@ -96,6 +96,8 @@ document.addEventListener('mousedown', (e) => { if (!prof.contains(e.target)) pr
 
 // ---------- Navegación ----------
 const stack = [];
+/** Videos vistos en esta sesión, para el botón ⏮ del reproductor. */
+const trail = [];
 let current = null;
 let cleanup = null;
 async function go(name, params = {}, push = true) {
@@ -546,6 +548,12 @@ const routes = {
     popts.onClose = () => back();
     popts.onTitle = () => info.querySelector('.desc')?.classList.add('open');
     popts.onEnded = () => { if (store.settings.autoplay && nextVideo) go('watch', { v: nextVideo }, false); };
+    // Anterior / siguiente en el reproductor
+    if (trail[trail.length - 1]?.id !== video.id) trail.push(video);
+    if (trail.length > 30) trail.shift();
+    popts.onPrev = trail.length > 1 ? () => { trail.pop(); go('watch', { v: trail.pop() }, false); } : null;
+    popts.onNext = () => { if (nextVideo) go('watch', { v: nextVideo }, false); };
+    p.setNav?.({ next: false });
     // Al salir mientras se reproduce, el video sigue en el reproductor flotante
     const leave = (next) => {
       if (next !== 'watch' && next !== 'shorts' && !p.video.paused && !p.video.ended && !document.fullscreenElement) return toMini(p, popts, full);
@@ -562,6 +570,7 @@ const routes = {
     addHistory(full);
     const watched = new Set(store.history.slice(0, 50).map((x) => x.id));
     nextVideo = details.related.find((r) => !watched.has(r.id)) || details.related[0] || null;
+    p.setNav?.({ next: !!nextVideo });
 
     const likes = details.likes >= 0 ? Intl.NumberFormat('es', { notation: 'compact' }).format(details.likes + (isLiked(video.id) ? 1 : 0)) : '';
     info.innerHTML = `
