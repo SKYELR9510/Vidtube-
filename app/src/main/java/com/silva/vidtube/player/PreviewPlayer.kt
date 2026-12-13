@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 object PreviewPlayer {
     private const val TAG = "VidtubePreview"
     /** Espera con el video quieto antes de empezar (evita cargar mientras pasas rápido). */
-    private const val DWELL_MS = 900L
+    private const val DWELL_MS = 1_500L
     /** Cuánto dura como máximo la vista previa. */
     private const val MAX_MS = 45_000L
 
@@ -36,6 +36,11 @@ object PreviewPlayer {
     private var job: Job? = null
     private var wanted: String? = null
     private var surface: TextureView? = null
+    /**
+     * Una sola consulta a la vez: la lectura de un video no se puede cortar a medias, así que
+     * si pidiéramos una por cada parada al desplazarte se acumularían y la app se pondría lenta.
+     */
+    @Volatile private var loading = false
 
     private val _target = MutableStateFlow<String?>(null)
     /** Video que se está preparando: su tarjeta pone la superficie de video (invisible hasta tener imagen). */
@@ -67,8 +72,21 @@ object PreviewPlayer {
         val app = context.applicationContext
         job = scope.launch {
             delay(DWELL_MS)
-            val info = runCatching { Repository.stream(url) }.getOrNull() ?: return@launch
-            if (wanted != url) return@launch
+            if (loading || wanted != url) return@launch
+            loading = true
+            val info = try {
+                runCatching { Repository.stream(url) }.getOrNull()
+            } finally {
+                loading = false
+            }
+            if (info == null) return@launch
+            if (wanted != url) {
+                // Mientras se leía, el usuario siguió bajando: probamos con el video de ahora
+                val now = wanted
+                wanted = null
+                request(app, now)
+                return@launch
+            }
             _target.value = url
             val source = runCatching { PlayerHolder.previewSource(info) }.getOrNull() ?: return@launch
             val p = player ?: ExoPlayer.Builder(app).build().also { created ->

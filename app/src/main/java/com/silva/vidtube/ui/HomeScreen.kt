@@ -299,9 +299,15 @@ fun HomeScreen(
     LaunchedEffect(myFeeds) {
         if (vm.selected.startsWith("f:") && com.silva.vidtube.data.HomePrefs.feedByChip(vm.selected) == null) vm.selected = "todo"
     }
-    LaunchedEffect(vm.selected) { if (vm.selected == "todo") vm.loadShortsIfNeeded() }
+    // La fila de Shorts se pide después, cuando el Inicio ya se ve (no compite con él)
     val paged = vm.list(vm.selected)
     LaunchedEffect(vm.selected) { paged.loadIfNeeded() }
+    LaunchedEffect(vm.selected, paged.loaded, paged.loading) {
+        if (vm.selected == "todo" && paged.loaded && !paged.loading) {
+            kotlinx.coroutines.delay(2_500)
+            vm.loadShortsIfNeeded()
+        }
+    }
     // Al abrir la app revisamos (una vez) si hay versión nueva en GitHub
     LaunchedEffect(Unit) {
         if (!vm.updateChecked) {

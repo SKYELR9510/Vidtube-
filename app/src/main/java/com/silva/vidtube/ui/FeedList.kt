@@ -98,7 +98,8 @@ fun FeedList(
                         ?.key as? String
                 }
             }.collect { key ->
-                val url = key?.removePrefix("v:")?.takeIf { "v:$it" !in justRemoved }
+                // Mientras la lista carga no se hace vista previa (primero lo que estás esperando)
+                val url = key?.removePrefix("v:")?.takeIf { "v:$it" !in justRemoved && !paged.loading }
                 com.silva.vidtube.player.PreviewPlayer.request(context, url)
             }
         }

@@ -370,7 +370,7 @@ object Repository {
     // ---------- Video ----------
     /** Información de videos ya consultados (unos minutos): abrir de nuevo un video es inmediato. */
     private val streamCache = object : LinkedHashMap<String, Pair<Long, StreamInfo>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, StreamInfo>>?) = size > 12
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, StreamInfo>>?) = size > 30
     }
     private const val STREAM_TTL_MS = 20 * 60_000L
 
