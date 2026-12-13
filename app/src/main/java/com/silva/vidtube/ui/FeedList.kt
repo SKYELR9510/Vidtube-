@@ -14,10 +14,32 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.background
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import com.silva.vidtube.data.ChannelItem
 import com.silva.vidtube.data.FeedEntry
 import com.silva.vidtube.data.VideoItem
+
+/** Lo que el Inicio agrega a la lista (en otras pantallas no se usa). */
+class HomeTools(
+    /** Fila de Shorts que se intercala en la lista. */
+    val shorts: List<VideoItem> = emptyList(),
+    val onShort: (VideoItem, List<VideoItem>) -> Unit = { _, _ -> },
+    val onAllShorts: () -> Unit = {},
+)
 
 @Composable
 fun FeedList(
@@ -32,7 +54,10 @@ fun FeedList(
     header: (LazyListScope.() -> Unit)? = null,
     /** Cuántos de los primeros elementos ya se muestran en el encabezado (destacado, tendencias). */
     skip: Int = 0,
+    /** Inicio: «No me interesa», fila de Shorts y vista previa sin sonido. */
+    home: HomeTools? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val columns = videoColumns()
     // Adelantamos la información de los primeros videos: al tocarlos empiezan casi al instante
     val firstVideos = paged.items.asSequence().filterIsInstance<FeedEntry.Video>().take(2).map { it.video.url }.toList()
@@ -40,36 +65,126 @@ fun FeedList(
         kotlinx.coroutines.delay(800)
         firstVideos.forEach { com.silva.vidtube.data.Repository.warm(it) }
     }
+    // «No me interesa» / «No recomendar este canal» (solo en el Inicio)
+    val hidden by com.silva.vidtube.data.HomePrefs.hidden.collectAsState()
+    val blocked by com.silva.vidtube.data.HomePrefs.blocked.collectAsState()
+    /** Lo que se acaba de quitar: deja un aviso con «Deshacer» en su lugar. */
+    val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip) { items.drop(skip) }
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, home != null) {
+        val base = items.drop(skip)
+        if (home == null) base
+        else base.filter { e ->
+            e !is FeedEntry.Video || e.key in justRemoved || com.silva.vidtube.data.HomePrefs.allowed(e.video, hidden, blocked)
+        }
+    }
     val rows = androidx.compose.runtime.remember(shown, columns) { if (columns > 1) feedRows(shown, columns) else emptyList() }
+    val shortsAt = if (columns <= 1) 5 else 2
+    val previews = home != null && columns <= 1
+
+    // Vista previa: el video que queda quieto en el centro de la lista
+    if (previews) {
+        LaunchedEffect(state, shown) {
+            androidx.compose.runtime.snapshotFlow {
+                if (state.isScrollInProgress) null
+                else {
+                    val info = state.layoutInfo
+                    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                    info.visibleItemsInfo
+                        .filter { (it.key as? String)?.startsWith("v:") == true }
+                        .minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) }
+                        ?.takeIf { it.offset < center && it.offset + it.size > center - it.size / 3 }
+                        ?.key as? String
+                }
+            }.collect { key ->
+                val url = key?.removePrefix("v:")?.takeIf { "v:$it" !in justRemoved }
+                com.silva.vidtube.player.PreviewPlayer.request(context, url)
+            }
+        }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        androidx.compose.runtime.DisposableEffect(lifecycle) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) com.silva.vidtube.player.PreviewPlayer.release()
+            }
+            lifecycle.addObserver(obs)
+            onDispose {
+                lifecycle.removeObserver(obs)
+                com.silva.vidtube.player.PreviewPlayer.stop()
+            }
+        }
+    }
+
+    val entryView: @Composable (FeedEntry) -> Unit = { entry ->
+        val removed = justRemoved[entry.key]
+        if (home != null && removed != null && entry is FeedEntry.Video) {
+            RemovedNotice(removed) {
+                justRemoved.remove(entry.key)
+                com.silva.vidtube.data.HomePrefs.unhideVideo(entry.video.url)
+                entry.video.channelUrl?.let { com.silva.vidtube.data.HomePrefs.unblockChannel(it) }
+            }
+        } else if (home != null && entry is FeedEntry.Video) {
+            VideoCard(
+                entry.video,
+                onClick = { com.silva.vidtube.player.PreviewPlayer.stop(); onVideo(entry.video) },
+                onChannel = onChannel,
+                showChannelAvatar = showChannelAvatar,
+                reason = entry.reason,
+                preview = previews,
+                onHide = {
+                    com.silva.vidtube.player.PreviewPlayer.stop()
+                    justRemoved[entry.key] = "Quitamos este video de tu Inicio."
+                    com.silva.vidtube.data.HomePrefs.hideVideo(entry.video.url)
+                },
+                onBlockChannel = {
+                    com.silva.vidtube.player.PreviewPlayer.stop()
+                    val ch = entry.video.channelUrl ?: return@VideoCard
+                    justRemoved[entry.key] = "Ya no te recomendaremos videos de ${entry.video.channelName}."
+                    com.silva.vidtube.data.HomePrefs.blockChannel(ch, entry.video.channelName)
+                },
+            )
+        } else {
+            FeedEntryView(entry, onVideo, onChannel, showChannelAvatar)
+        }
+    }
+
     LazyColumn(modifier.fillMaxSize(), state = state) {
         header?.invoke(this)
+        val shelf = home != null && home.shorts.size >= 2
         if (columns <= 1) {
-            itemsIndexed(shown, key = { _, e -> e.key }) { i, entry ->
-                val index = i + skip
-                if (index >= items.size - 4 && paged.canLoadMore) {
-                    LaunchedEffect(items.size) { paged.loadMore() }
-                }
-                FeedEntryView(entry, onVideo, onChannel, showChannelAvatar)
+            val cut = if (shelf) minOf(shortsAt, shown.size) else shown.size
+            val before = shown.subList(0, cut)
+            val after = shown.subList(cut, shown.size)
+            itemsIndexed(before, key = { _, e -> e.key }) { i, entry ->
+                if (i >= shown.size - 4 && paged.canLoadMore) LaunchedEffect(items.size) { paged.loadMore() }
+                entryView(entry)
+            }
+            if (shelf && shown.isNotEmpty()) item("shorts_shelf") { ShortsShelf(home!!) }
+            itemsIndexed(after, key = { _, e -> e.key }) { i, entry ->
+                if (i + cut >= shown.size - 4 && paged.canLoadMore) LaunchedEffect(items.size) { paged.loadMore() }
+                entryView(entry)
             }
         } else {
             // Tablet: cuadrícula de videos (los canales ocupan toda la fila)
-            itemsIndexed(rows, key = { _, r -> r.first().key }) { i, row ->
-                if (i >= rows.size - 2 && paged.canLoadMore) {
-                    LaunchedEffect(items.size) { paged.loadMore() }
-                }
+            val cut = if (shelf) minOf(shortsAt, rows.size) else rows.size
+            val rowView: @Composable (List<FeedEntry>) -> Unit = { row ->
                 if (row.size == 1 && row[0] is FeedEntry.Channel) {
-                    FeedEntryView(row[0], onVideo, onChannel, showChannelAvatar)
+                    entryView(row[0])
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
-                        row.forEach { e ->
-                            Box(Modifier.weight(1f)) { FeedEntryView(e, onVideo, onChannel, showChannelAvatar) }
-                        }
+                        row.forEach { e -> Box(Modifier.weight(1f)) { entryView(e) } }
                         repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
+            itemsIndexed(rows.subList(0, cut), key = { _, r -> r.first().key }) { i, row ->
+                if (i >= rows.size - 2 && paged.canLoadMore) LaunchedEffect(items.size) { paged.loadMore() }
+                rowView(row)
+            }
+            if (shelf && rows.isNotEmpty()) item("shorts_shelf") { ShortsShelf(home!!) }
+            itemsIndexed(rows.subList(cut, rows.size), key = { _, r -> r.first().key }) { i, row ->
+                if (i + cut >= rows.size - 2 && paged.canLoadMore) LaunchedEffect(items.size) { paged.loadMore() }
+                rowView(row)
             }
         }
         when {
@@ -79,6 +194,81 @@ fun FeedList(
                 ErrorView(paged.error ?: "", onRetry = { paged.refresh() })
             }
             paged.loaded && items.isEmpty() -> item("empty") { EmptyView(emptyTitle, emptySubtitle) }
+        }
+    }
+}
+
+/** Fila de Shorts del Inicio (tarjetas verticales que abren la pestaña Shorts en ese video). */
+@Composable
+private fun ShortsShelf(home: HomeTools) {
+    Column(Modifier.fillMaxWidth().padding(bottom = VSpace.md)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = VSpace.md, end = VSpace.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(androidx.compose.material.icons.Icons.Filled.Bolt, null, tint = VColors.Coral, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Shorts", color = VColors.Text, style = VType.Headline, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = home.onAllShorts) {
+                Text("Ver todos", color = VColors.Secondary)
+            }
+        }
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = VSpace.sm),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            items(home.shorts.size, key = { "short:" + home.shorts[it].url }) { i ->
+                val v = home.shorts[i]
+                Box(
+                    Modifier
+                        .width(150.dp)
+                        .aspectRatio(9f / 16f)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                        .background(VColors.Chip)
+                        .clickable { home.onShort(v, home.shorts) },
+                ) {
+                    coil.compose.AsyncImage(
+                        model = v.thumbnail, contentDescription = v.title,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                0.55f to androidx.compose.ui.graphics.Color.Transparent,
+                                1f to androidx.compose.ui.graphics.Color(0xCC000000),
+                            )
+                        )
+                    )
+                    Text(
+                        v.title,
+                        color = androidx.compose.ui.graphics.Color.White,
+                        style = VType.Meta.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Aviso que queda en el lugar del video quitado, con opción de deshacer. */
+@Composable
+private fun RemovedNotice(text: String, onUndo: () -> Unit) {
+    Row(
+        Modifier
+            .padding(horizontal = VSpace.sm, vertical = VSpace.xs)
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+            .background(VColors.Surface)
+            .padding(start = VSpace.md, end = VSpace.xs, top = VSpace.xs, bottom = VSpace.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = VColors.Secondary, style = VType.Meta, modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = onUndo) {
+            Text("Deshacer", color = VColors.Text, fontWeight = FontWeight.SemiBold)
         }
     }
 }

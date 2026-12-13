@@ -169,7 +169,15 @@ fun VidtubeRoot(isInPip: Boolean) {
                             restoreState = true
                         }
                     }, onMovie = openTitle, onWeb = openWeb, onTv = { nav.navigate("tv") { launchSingleTop = true } },
-                        onFind = { nav.navigate("find") { launchSingleTop = true } })
+                        onFind = { nav.navigate("find") { launchSingleTop = true } },
+                        onShorts = { list ->
+                            ShortsLaunch.start = list
+                            nav.navigate("shorts") {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        })
                 }
                 composable("more/{id}/{title}") { entry ->
                     MoreScreen(

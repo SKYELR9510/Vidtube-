@@ -412,6 +412,26 @@ object PlayerHolder {
         throw IllegalStateException("No se encontró un formato reproducible para este video")
     }
 
+    /**
+     * Fuente liviana para la vista previa del Inicio (sin sonido): el video más chico
+     * (hasta 360p) en descarga directa, o el que ya trae audio. Null si es un directo.
+     */
+    fun previewSource(info: StreamInfo): MediaSource? {
+        val type = info.streamType
+        if (type == StreamType.LIVE_STREAM || type == StreamType.AUDIO_LIVE_STREAM) return null
+        val videoOnly = pickVideoOnly(
+            info.videoOnlyStreams.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP },
+            360,
+        )
+        val muxed = info.videoStreams
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .minByOrNull { it.height }
+        for (s in listOfNotNull(videoOnly, muxed)) {
+            runCatching { return youtubeSource(s, info) }
+        }
+        return null
+    }
+
     private fun pickVideoOnly(streams: List<VideoStream>, quality: Int): VideoStream? {
         val usable = streams.filter { it.height > 0 }
         if (usable.isEmpty()) return null

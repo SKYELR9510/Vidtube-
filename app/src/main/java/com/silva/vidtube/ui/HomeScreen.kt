@@ -62,6 +62,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -129,6 +132,12 @@ suspend fun loadChip(id: String): PagedResult = Library.awaitLoaded().let { load
 private suspend fun loadChipNow(id: String): PagedResult = when {
     id == "tvabierta" -> PagedResult(emptyList(), null)
     id.startsWith("i:") -> Repository.freshSearch(id.removePrefix("i:"))
+    // Tus feeds: lo más reciente del tema que escribiste (y si hay poco, la búsqueda normal)
+    id.startsWith("f:") -> {
+        val q = com.silva.vidtube.data.HomePrefs.feedByChip(id)?.query ?: throw Exception("Este feed ya no existe")
+        val fresh = runCatching { Repository.freshSearch(q, maxAgeDays = 60) }.getOrNull()
+        if (fresh == null || fresh.items.size < 8) Repository.search(q) else fresh
+    }
     id == "subs" -> PagedResult(
         Repository.subscriptionFeed(Library.subscriptions.value.take(60))
             .filter { !it.isShort }
@@ -167,6 +176,25 @@ class HomeViewModel : ViewModel() {
     /** Lo nuevo de tus suscripciones (fila "Novedades de tus suscripciones"). */
     var recentSubs by mutableStateOf<List<VideoItem>>(emptyList())
     private val lists = HashMap<String, Paged>()
+    /** Fila de Shorts que se intercala en «Todo». */
+    var shorts by mutableStateOf<List<VideoItem>>(emptyList())
+    private var shortsLoaded = false
+
+    fun loadShortsIfNeeded() {
+        if (shortsLoaded) return
+        shortsLoaded = true
+        viewModelScope.launch {
+            Library.awaitLoaded()
+            val topic = Library.interests(1).firstOrNull()?.query ?: "viral"
+            val list = runCatching { Repository.shortsSearch(topic) }.getOrDefault(emptyList())
+                .ifEmpty { runCatching { Repository.shortsSearch("viral") }.getOrDefault(emptyList()) }
+            shorts = list.filter { com.silva.vidtube.data.HomePrefs.allowed(it) }.distinctBy { it.url }.take(10)
+            if (shorts.isEmpty()) shortsLoaded = false
+        }
+    }
+
+    /** Un feed propio cambió o se borró: se vuelve a cargar desde cero. */
+    fun forget(id: String) { lists.remove(id) }
 
     fun list(id: String): Paged = lists.getOrPut(id) {
         Paged(viewModelScope, cacheKey = if (id == "tvabierta") null else "home:$id") {
@@ -252,6 +280,7 @@ fun HomeScreen(
     onWeb: (String, String) -> Unit = { _, _ -> },
     onTv: () -> Unit = {},
     onFind: () -> Unit = onSearch,
+    onShorts: (List<VideoItem>) -> Unit = {},
     vm: HomeViewModel = viewModel(),
     moviesVm: MoviesViewModel = viewModel(),
 ) {
@@ -263,6 +292,14 @@ fun HomeScreen(
         if (seriesChip) moviesVm.load(tv = true)
     }
     LaunchedEffect(Unit) { vm.chips = buildHomeChips() }
+    // Tus feeds van después de «Todo» y «Suscripciones», como en YouTube
+    val myFeeds by com.silva.vidtube.data.HomePrefs.feeds.collectAsState()
+    var feedDialog by androidx.compose.runtime.remember { mutableStateOf<com.silva.vidtube.data.HomePrefs.Feed?>(null) }
+    var feedDialogNew by androidx.compose.runtime.remember { mutableStateOf(false) }
+    LaunchedEffect(myFeeds) {
+        if (vm.selected.startsWith("f:") && com.silva.vidtube.data.HomePrefs.feedByChip(vm.selected) == null) vm.selected = "todo"
+    }
+    LaunchedEffect(vm.selected) { if (vm.selected == "todo") vm.loadShortsIfNeeded() }
     val paged = vm.list(vm.selected)
     LaunchedEffect(vm.selected) { paged.loadIfNeeded() }
     // Al abrir la app revisamos (una vez) si hay versión nueva en GitHub
@@ -284,7 +321,18 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         ) {
-            items(vm.chips, key = { it.id }) { chip ->
+            val base = vm.chips.take(2)
+            items(base, key = { it.id }) { chip ->
+                CategoryChip(chip.label, chip.icon, chip.id == vm.selected) { vm.selected = chip.id }
+            }
+            // Tus feeds (mantén pulsado para editar o borrar) y el botón para crear uno
+            items(myFeeds, key = { it.chipId }) { f ->
+                FeedChip(f.name, f.chipId == vm.selected, onClick = { vm.selected = f.chipId }, onLongClick = { feedDialog = f })
+            }
+            if (myFeeds.size < com.silva.vidtube.data.HomePrefs.MAX_FEEDS) {
+                item("new_feed") { NewFeedChip(showLabel = myFeeds.isEmpty()) { feedDialogNew = true } }
+            }
+            items(vm.chips.drop(2), key = { it.id }) { chip ->
                 CategoryChip(chip.label, chip.icon, chip.id == vm.selected) {
                     // TV abierta se abre en su propia pantalla
                     if (chip.id == "tvabierta") onTv() else vm.selected = chip.id
@@ -358,6 +406,11 @@ fun HomeScreen(
                     onVideo = onVideo,
                     onChannel = onChannel,
                     state = listState,
+                    home = HomeTools(
+                        shorts = if (vm.selected == "todo") vm.shorts else emptyList(),
+                        onShort = { v, all -> onShorts(listOf(v) + all.filter { it.url != v.url }) },
+                        onAllShorts = { onShorts(emptyList()) },
+                    ),
                     emptyTitle = "Nada por aquí todavía",
                     emptySubtitle = "Desliza hacia abajo para recargar.",
                     header = tip,
@@ -368,7 +421,144 @@ fun HomeScreen(
         // Buscador fijo abajo (el mismo de antes en Explorar): al tocarlo se abre con el teclado listo
         HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
     }
+
+    if (feedDialogNew || feedDialog != null) {
+        val editing = feedDialog
+        FeedDialog(
+            initial = editing,
+            onDismiss = { feedDialog = null; feedDialogNew = false },
+            onSave = { query, name ->
+                if (editing == null) {
+                    com.silva.vidtube.data.HomePrefs.addFeed(query, name)?.let { vm.selected = it.chipId }
+                } else {
+                    com.silva.vidtube.data.HomePrefs.editFeed(editing.id, query, name)
+                    vm.forget(editing.chipId)
+                    vm.selected = "todo"; vm.selected = editing.chipId
+                }
+                feedDialog = null; feedDialogNew = false
+            },
+            onDelete = editing?.let { f ->
+                {
+                    com.silva.vidtube.data.HomePrefs.removeFeed(f.id)
+                    vm.forget(f.chipId)
+                    if (vm.selected == f.chipId) vm.selected = "todo"
+                    feedDialog = null
+                }
+            },
+        )
+    }
 }
+
+/** Chip de un feed propio: toque para abrirlo, pulsación larga para editarlo. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun FeedChip(label: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) VColors.Text else VColors.Chip)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Editar feed")
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.AutoAwesome, null, tint = if (selected) VColors.Background else VColors.Coral, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            color = if (selected) VColors.Background else VColors.Secondary,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        )
+    }
+}
+
+/** «+» para crear un feed propio (con texto mientras no tengas ninguno, para que se entienda). */
+@Composable
+private fun NewFeedChip(showLabel: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, VColors.Divider, RoundedCornerShape(50))
+            .clickable(onClickLabel = "Crear tu feed", onClick = onClick)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = if (showLabel) 14.dp else 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Add, "Crear tu feed", tint = VColors.Text, modifier = Modifier.size(18.dp))
+        if (showLabel) {
+            Spacer(Modifier.width(4.dp))
+            Text("Tu feed", color = VColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+/** Crear o editar un feed: describes lo que quieres ver y queda como chip propio. */
+@Composable
+private fun FeedDialog(
+    initial: com.silva.vidtube.data.HomePrefs.Feed?,
+    onDismiss: () -> Unit,
+    onSave: (query: String, name: String) -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    var query by androidx.compose.runtime.remember { mutableStateOf(initial?.query ?: "") }
+    var name by androidx.compose.runtime.remember { mutableStateOf(initial?.name ?: "") }
+    val examples = listOf("Recetas peruanas rápidas", "Goles de la Liga 1", "Cumbia para trabajar", "Documentales de animales")
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VColors.Raise,
+        title = { Text(if (initial == null) "Crea tu feed" else "Editar feed", color = VColors.Text) },
+        text = {
+            Column {
+                Text(
+                    "Escribe lo que quieres ver. Aparecerá como un chip en tu Inicio con videos recientes de ese tema.",
+                    color = VColors.Secondary, style = VType.Meta,
+                )
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = query, onValueChange = { query = it },
+                    label = { Text("¿Qué quieres ver?") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (initial == null && query.isBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        examples.forEach { ex ->
+                            Text(
+                                ex, color = VColors.Text, style = VType.Meta,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(VColors.Chip)
+                                    .clickable { query = ex }.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = name, onValueChange = { name = it.take(24) },
+                    label = { Text("Nombre del chip (opcional)") },
+                    placeholder = { Text(if (query.isBlank()) "" else com.silva.vidtube.data.HomePrefs.nameFor(query)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { onSave(query, name) }, enabled = query.isNotBlank()) {
+                Text(if (initial == null) "Crear feed" else "Guardar cambios")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (onDelete != null) {
+                    androidx.compose.material3.TextButton(onClick = onDelete) { Text("Borrar feed", color = VColors.Coral) }
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        },
+    )
+}
+
 
 /** Barra «Buscar» del Inicio: se ve igual que el buscador y abre la búsqueda. */
 @Composable

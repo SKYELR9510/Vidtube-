@@ -79,6 +79,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.stream.StreamInfo
 
+/** El Inicio pide abrir Shorts empezando por uno en particular (los de su fila). */
+object ShortsLaunch {
+    @Volatile var start: List<VideoItem>? = null
+}
+
 class ShortsViewModel : ViewModel() {
     var items by mutableStateOf<List<VideoItem>>(emptyList())
         private set
@@ -103,6 +108,14 @@ class ShortsViewModel : ViewModel() {
 
     fun loadIfNeeded() {
         if (items.isEmpty() && !loading) loadMore()
+    }
+
+    /** Empieza por estos shorts (el tocado primero) y después sigue con la mezcla de siempre. */
+    fun startWith(list: List<VideoItem>) {
+        val rest = items.filter { v -> list.none { it.url == v.url } }
+        items = list + rest
+        current = 0
+        if (rest.isEmpty()) loadMore()
     }
 
     fun refresh() {
@@ -239,9 +252,16 @@ fun ShortsScreen(
         NowPlaying.close(context)
         onDispose { PlayerHolder.stopShorts(context) }
     }
-    LaunchedEffect(Unit) { vm.loadIfNeeded() }
-
     val pager = rememberPagerState { vm.items.size }
+    LaunchedEffect(Unit) {
+        val start = ShortsLaunch.start
+        ShortsLaunch.start = null
+        if (start != null) {
+            vm.startWith(start)
+            pager.scrollToPage(0)
+        }
+        vm.loadIfNeeded()
+    }
     var playing by remember { mutableStateOf(true) }
     var loadingCurrent by remember { mutableStateOf(false) }
     var playJob by remember { mutableStateOf<Job?>(null) }

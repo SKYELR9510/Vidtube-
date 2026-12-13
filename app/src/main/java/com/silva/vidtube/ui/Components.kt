@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -252,6 +254,11 @@ fun VideoCard(
     onChannel: ((String) -> Unit)?,
     showChannelAvatar: Boolean = true,
     reason: String? = null,
+    /** Inicio: este video puede mostrar la vista previa sin sonido. */
+    preview: Boolean = false,
+    /** Inicio: «No me interesa» y «No recomendar este canal». */
+    onHide: (() -> Unit)? = null,
+    onBlockChannel: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
@@ -259,11 +266,10 @@ fun VideoCard(
             .clickable(onClick = onClick)
             .padding(top = VSpace.xxs)
     ) {
-        Thumbnail(
-            video,
-            Modifier.padding(horizontal = VSpace.sm).fillMaxWidth().aspectRatio(16f / 9f),
-            rounded = 14.dp,
-        )
+        Box(Modifier.padding(horizontal = VSpace.sm).fillMaxWidth().aspectRatio(16f / 9f)) {
+            Thumbnail(video, Modifier.fillMaxSize(), rounded = 14.dp)
+            if (preview) PreviewSurface(video.url)
+        }
         Row(Modifier.padding(start = VSpace.md, top = VSpace.sm, bottom = VSpace.lg)) {
             if (showChannelAvatar) {
                 Avatar(
@@ -297,8 +303,30 @@ fun VideoCard(
                 )
                 if (reason != null) ReasonTag(reason, Modifier.padding(top = 6.dp))
             }
-            VideoMenu(video, onChannel)
+            VideoMenu(video, onChannel, onHide = onHide, onBlockChannel = onBlockChannel)
         }
+    }
+}
+
+/** Video sin sonido encima de la miniatura (aparece cuando ya hay imagen). */
+@Composable
+private fun PreviewSurface(url: String) {
+    val target by com.silva.vidtube.player.PreviewPlayer.target.collectAsState()
+    val showing by com.silva.vidtube.player.PreviewPlayer.showing.collectAsState()
+    if (target != url) return
+    val visible = showing == url
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f, label = "preview")
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { ctx -> android.view.TextureView(ctx).also { com.silva.vidtube.player.PreviewPlayer.attach(it) } },
+        onRelease = { com.silva.vidtube.player.PreviewPlayer.detach(it) },
+        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).graphicsLayer { this.alpha = alpha },
+    )
+    if (visible) {
+        Icon(
+            Icons.Filled.VolumeOff, "Sin sonido",
+            tint = Color.White,
+            modifier = Modifier.padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x99000000)).padding(4.dp),
+        )
     }
 }
 
@@ -339,7 +367,13 @@ fun VideoRow(
 }
 
 @Composable
-fun VideoMenu(video: VideoItem, onChannel: ((String) -> Unit)?, onRemove: (() -> Unit)? = null) {
+fun VideoMenu(
+    video: VideoItem,
+    onChannel: ((String) -> Unit)?,
+    onRemove: (() -> Unit)? = null,
+    onHide: (() -> Unit)? = null,
+    onBlockChannel: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
@@ -384,6 +418,18 @@ fun VideoMenu(video: VideoItem, onChannel: ((String) -> Unit)?, onRemove: (() ->
                         open = false
                         onChannel(video.channelUrl)
                     },
+                )
+            }
+            if (onHide != null) {
+                DropdownMenuItem(
+                    text = { Text("No me interesa") },
+                    onClick = { open = false; onHide() },
+                )
+            }
+            if (onBlockChannel != null && video.channelUrl != null) {
+                DropdownMenuItem(
+                    text = { Text("No recomendar este canal") },
+                    onClick = { open = false; onBlockChannel() },
                 )
             }
             if (onRemove != null) {

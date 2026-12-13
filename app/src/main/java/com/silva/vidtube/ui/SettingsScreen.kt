@@ -26,6 +26,10 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -86,6 +90,34 @@ fun SettingsScreen(onBack: () -> Unit, onDownloads: () -> Unit) {
                     Icons.Outlined.PictureInPicture, "Imagen en imagen",
                     "Ventana flotante al salir de la app viendo un video", settings.pictureInPicture,
                 ) { v -> Library.updateSettings { it.copy(pictureInPicture = v) } }
+            }
+            Group("Inicio") {
+                val preview by com.silva.vidtube.data.HomePrefs.preview.collectAsState()
+                val blocked by com.silva.vidtube.data.HomePrefs.blocked.collectAsState()
+                val hidden by com.silva.vidtube.data.HomePrefs.hidden.collectAsState()
+                SwitchRow(
+                    Icons.Outlined.PlayCircle, "Vista previa al desplazarte",
+                    "El video que queda en el centro se reproduce sin sonido", preview.enabled,
+                ) { v -> com.silva.vidtube.data.HomePrefs.setPreview(preview.copy(enabled = v)) }
+                if (preview.enabled) {
+                    SwitchRow(
+                        Icons.Outlined.Wifi, "Vista previa solo con Wi-Fi",
+                        if (preview.wifiOnly) "Con datos móviles no se reproduce (ahorra datos)" else "También con datos móviles",
+                        preview.wifiOnly,
+                    ) { v -> com.silva.vidtube.data.HomePrefs.setPreview(preview.copy(wifiOnly = v)) }
+                }
+                // Canales con «No recomendar este canal»: tocar uno lo vuelve a recomendar
+                blocked.forEach { (url, name) ->
+                    MenuRow(Icons.Outlined.Block, name, "No se recomienda · toca para volver a recomendarlo") {
+                        com.silva.vidtube.data.HomePrefs.unblockChannel(url)
+                    }
+                }
+                if (hidden.isNotEmpty()) {
+                    MenuRow(
+                        Icons.Outlined.VisibilityOff, "Videos con «No me interesa»",
+                        "${hidden.size} ocultos · toca para volver a mostrarlos",
+                    ) { hidden.forEach { com.silva.vidtube.data.HomePrefs.unhideVideo(it) } }
+                }
             }
             Group("Películas") {
                 // Si la app ya trae la clave de TMDB y el panel, no se muestra nada que configurar:
