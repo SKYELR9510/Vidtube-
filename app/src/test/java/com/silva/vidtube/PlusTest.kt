@@ -13,7 +13,7 @@ import org.junit.Test
 class PlusTest {
     private fun v(n: Int, dur: Long = 300, short: Boolean = false) = VideoItem(
         url = "https://www.youtube.com/watch?v=vid$n", title = "Video $n", thumbnail = null,
-        channelName = "Canal", channelUrl = "https://www.youtube.com/@c$n", channelAvatar = null,
+        channelName = "Canal $n", channelUrl = "https://www.youtube.com/@c$n", channelAvatar = null,
         durationSec = dur, views = 1, uploaded = null, isLive = false, isShort = short,
     )
 
@@ -103,5 +103,22 @@ class AudioCheckTest {
         org.junit.Assert.assertEquals(true, ac.isMutedPattern(listOf(0.4f, 0.0f, 0.3f)))   // medio cortado
         org.junit.Assert.assertEquals(true, ac.isMutedPattern(listOf(0.001f, 0.5f)))       // inicio cortado
         org.junit.Assert.assertEquals(null, ac.isMutedPattern(emptyList()))
+    }
+}
+
+class AuditTest {
+    @org.junit.Test
+    fun colaSinLaMismaCancionRepetida() {
+        val q = com.silva.vidtube.player.AutoQueue
+        org.junit.Assert.assertTrue(q.similar(q.words("RHENNÉ 🐸💓( VIDEO OFICIAL)"), q.words("Rhenné")))
+        org.junit.Assert.assertTrue(q.similar(q.words("Rhenné"), q.words("LARA CAMPOS - RHENEÉ (Videoclip Oficial)")))
+        org.junit.Assert.assertFalse(q.similar(q.words("Rhenné"), q.words("Pepa la cerdita canción")))
+        org.junit.Assert.assertFalse(q.similar(q.words("Grandes éxitos de los 80 y 90"), q.words("Lo mejor del rock en español")))
+    }
+
+    @org.junit.Test
+    fun fechaEnInglesSePasaAEspanol() {
+        org.junit.Assert.assertEquals("hace 2 años", com.silva.vidtube.data.friendlyDate("2 years ago", null))
+        org.junit.Assert.assertEquals("hace 4 meses", com.silva.vidtube.data.friendlyDate("hace 4 meses", null))
     }
 }

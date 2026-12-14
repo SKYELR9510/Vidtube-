@@ -204,7 +204,7 @@ object NowPlaying {
                 // Cola infinita: se rellena con lo relacionado a lo que estás viendo
                 AutoQueue.refill(
                     info.relatedItems.filterIsInstance<StreamInfoItem>().map { VideoItem.from(it) },
-                    played.toSet(), full.url,
+                    played.toSet(), full.url, full.title,
                 )
                 if (AutoQueue.next() == null) AutoQueue.refill(listOfNotNull(pickNext(info)), emptySet(), full.url)
                 val next = AutoQueue.next()
@@ -338,6 +338,7 @@ object NowPlaying {
                             if (_state.value?.video?.url != url) return@launch
                             PlayerHolder.play(context, fresh, s.quality, at)
                             _state.value = _state.value?.copy(info = fresh)
+                            startStallWatch(context, fresh, s.quality, allowRefresh = false)
                             true
                         }
                         1, 2 -> {
@@ -347,12 +348,14 @@ object NowPlaying {
                             // retryWithFallback sigue en la posición actual del reproductor
                             PlayerHolder.playerOrNull?.seekTo(at)
                             PlayerHolder.retryWithFallback(context, fresh, s.quality)
+                                .also { if (it) startStallWatch(context, fresh, s.quality, allowRefresh = false) }
                         }
                         else -> {
                             val tv = withContext(Dispatchers.IO) { com.silva.vidtube.data.KidsFallback.load(url) }
                             if (_state.value?.video?.url != url) return@launch
                             PlayerHolder.play(context, tv, s.quality, at)
                             _state.value = _state.value?.copy(info = tv)
+                            startStallWatch(context, tv, s.quality, allowRefresh = false)
                             true
                         }
                     }
@@ -378,6 +381,17 @@ object NowPlaying {
                 val p = PlayerHolder.playerOrNull ?: break
                 if (_state.value?.info !== info) break
                 val pos = p.currentPosition
+                // Vigía del final: el tiempo pasó la duración real del video (el sonido siguió
+                // solo, con la pantalla en negro). Se da por terminado y sigue la cola.
+                val realMs = info.duration * 1000L
+                if (!PlayerHolder.shortsMode && info.streamType != org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM &&
+                    realMs > 0 && pos > realMs + 2_000 && p.playWhenReady
+                ) {
+                    Log.w("Vidtube", "El video siguió después de su final ($pos > $realMs); lo doy por terminado")
+                    p.pause()
+                    onEnded(context)
+                    break
+                }
                 val waiting = p.playWhenReady && p.playbackState == Player.STATE_BUFFERING
                 if (waiting && pos == lastPos) stuck++ else stuck = 0
                 lastPos = pos
@@ -438,6 +452,7 @@ object NowPlaying {
     /** Silencio largo en medio de un mix o concierto: se marca y se avisa (no se salta solo). */
     private fun onLongSilence() {
         val video = _state.value?.video ?: return
+        if (PlayerHolder.shortsMode) return
         val p = PlayerHolder.playerOrNull ?: return
         val dur = p.duration
         val pos = p.currentPosition
@@ -509,7 +524,7 @@ object NowPlaying {
                 delay(400)
                 if (_state.value?.video?.url != url) return@launch
                 val p = PlayerHolder.playerOrNull ?: continue
-                if (!p.isPlaying) continue
+                if (!p.isPlaying || PlayerHolder.shortsMode) continue
                 val pos = p.currentPosition
                 val seg = segs.firstOrNull { it.uuid !in sponsorAllowed && pos >= it.startMs && pos < it.endMs - 700 } ?: continue
                 sponsorAllowed += seg.uuid // solo una vez: si retrocedes a propósito, se respeta

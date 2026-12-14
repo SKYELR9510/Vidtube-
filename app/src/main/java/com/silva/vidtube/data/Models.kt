@@ -157,6 +157,10 @@ private val isoLike = Regex("^\\d{4}-\\d{2}-\\d{2}")
 
 /** Convierte fechas como "2026-07-05T15:00:06-07:00" en "hace 4 meses". */
 fun friendlyDate(textual: String?, date: DateWrapper?): String? {
+    // YouTube a veces lo manda en inglés ("2 years ago"): se pasa a español
+    if (!textual.isNullOrBlank() && Regex("\\bago\\b", RegexOption.IGNORE_CASE).containsMatchIn(textual)) {
+        parseAgo(textual)?.let { return relativeTime(Instant.ofEpochSecond(it)) }
+    }
     if (!textual.isNullOrBlank() && !isoLike.containsMatchIn(textual)) return textual
     val instant = date?.instant ?: runCatching {
         java.time.OffsetDateTime.parse(textual).toInstant()

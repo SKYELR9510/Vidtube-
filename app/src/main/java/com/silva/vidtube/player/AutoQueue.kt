@@ -39,19 +39,53 @@ object AutoQueue {
     /**
      * Rellena con los relacionados del video actual. [played] evita repetir lo ya visto.
      */
-    fun refill(related: List<VideoItem>, played: Set<String>, current: String) {
+    fun refill(related: List<VideoItem>, played: Set<String>, current: String, currentTitle: String = "") {
         val list = _items.value
         if (list.size >= TARGET) return
         val inQueue = list.map { it.video.url }.toSet()
+        // Variedad: nada de la misma canción en otra versión, y como mucho 2 del mismo canal
+        val seenTitles = (list.map { words(it.video.title) } + listOf(words(currentTitle))).toMutableList()
+        val perChannel = list.groupingBy { it.video.channelName }.eachCount().toMutableMap()
         val fresh = related.filter {
             !it.isLive && !it.isShort && it.durationSec > 0 &&
                 it.url != current && it.url !in played && it.url !in inQueue && HomePrefs.allowed(it)
+        }.filter { v ->
+            val w = words(v.title)
+            val dup = seenTitles.any { similar(it, w) }
+            val many = (perChannel[v.channelName] ?: 0) >= 2
+            if (!dup && !many) {
+                seenTitles += w
+                perChannel[v.channelName] = (perChannel[v.channelName] ?: 0) + 1
+            }
+            !dup && !many
         }
         val take = if (list.isEmpty()) TARGET else minOf(PER_VIDEO, TARGET - list.size).coerceAtLeast(1)
         val added = fresh.take(take)
         _items.value = list + added.map { Entry(it, mine = false) }
         // Los mixes y conciertos se revisan: si tienen partes silenciadas, salen de la cola
         com.silva.vidtube.data.AudioCheck.enqueue(added)
+    }
+
+    private val noise = setOf(
+        "video", "oficial", "official", "videoclip", "clip", "audio", "lyrics", "letra", "hd", "4k", "en", "vivo",
+        "live", "feat", "ft", "the", "de", "la", "el", "los", "las", "y", "con", "mv", "music",
+    )
+
+    /** Palabras que identifican un título (sin acentos, símbolos ni relleno como «video oficial»). */
+    internal fun words(title: String): Set<String> =
+        java.text.Normalizer.normalize(title.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .split(Regex("[^a-z0-9]+"))
+            .map { it.trimEnd('e').ifEmpty { it } } // «rheneé»/«rhenné»/«rene» → misma raíz
+            .map { it.replace(Regex("(.)\\1+"), "$1") }
+            .filter { it.length >= 2 && it !in noise }
+            .toSet()
+
+    /** Mismo tema: comparten la mayoría de sus palabras clave. */
+    internal fun similar(a: Set<String>, b: Set<String>): Boolean {
+        if (a.isEmpty() || b.isEmpty()) return false
+        val common = a.intersect(b).size
+        return common.toDouble() / minOf(a.size, b.size) >= 0.6
     }
 
     /** «Reproducir después»: va detrás de los demás que elegiste tú, antes que los automáticos. */

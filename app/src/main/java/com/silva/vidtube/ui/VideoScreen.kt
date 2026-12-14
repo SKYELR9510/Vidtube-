@@ -806,8 +806,9 @@ private fun QueueSection(onChannel: (String) -> Unit) {
             Row(
                 Modifier.fillMaxWidth()
                     .clickable {
+                        // Se abre justo el que tocaste (la cola sigue desde él)
                         com.silva.vidtube.player.AutoQueue.moveToFront(e.video.url)
-                        NowPlaying.playNext(context)
+                        NowPlaying.open(context, e.video, expand = false)
                     }
                     .padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

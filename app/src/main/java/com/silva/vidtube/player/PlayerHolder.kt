@@ -140,6 +140,7 @@ object PlayerHolder {
         val source = withContext(Dispatchers.IO) { buildSource(info, 720) }
         val p = player(context)
         shortsMode = true
+        _player?.let { it.setPlaybackSpeed(1f); it.skipSilenceEnabled = false }
         p.repeatMode = Player.REPEAT_MODE_ONE
         p.setMediaSource(source, 0L)
         p.prepare()
@@ -203,6 +204,8 @@ object PlayerHolder {
      * también Referer y Origin del mismo sitio, que algunos servidores exigen.
      */
     fun playDirect(context: Context, rawUrl: String, startMs: Long, agent: Int = 0) {
+        // Un enlace propio no hereda la velocidad guardada del canal anterior
+        _player?.let { it.setPlaybackSpeed(1f); it.skipSilenceEnabled = false }
         Chapters.set(emptyList())
         subtitleLanguage.value = null
         sourceMode = 0
@@ -395,7 +398,8 @@ object PlayerHolder {
             ).distinct()
             for (video in candidates) {
                 attempt {
-                    MergingMediaSource(true, youtubeSource(video, info), youtubeSource(audio, info))
+                    // clipDurations: si el sonido dura más que la imagen, se corta con ella
+                    MergingMediaSource(true, true, youtubeSource(video, info), youtubeSource(audio, info))
                 }?.let { return it }
             }
         }
@@ -446,7 +450,7 @@ object PlayerHolder {
             .filter { it.format == MediaFormat.M4A }
             .minByOrNull { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE }
         if (videoOnly != null && audio != null) {
-            runCatching { return MergingMediaSource(true, youtubeSource(videoOnly, info), youtubeSource(audio, info)) }
+            runCatching { return MergingMediaSource(true, true, youtubeSource(videoOnly, info), youtubeSource(audio, info)) }
         }
         for (s in listOfNotNull(muxed, videoOnly)) {
             runCatching { return youtubeSource(s, info) }
