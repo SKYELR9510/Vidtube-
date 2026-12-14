@@ -69,15 +69,22 @@ fun FeedList(
     // «No me interesa» / «No recomendar este canal» (solo en el Inicio)
     val hidden by com.silva.vidtube.data.HomePrefs.hidden.collectAsState()
     val blocked by com.silva.vidtube.data.HomePrefs.blocked.collectAsState()
+    // Mixes y conciertos con el audio cortado por derechos: se revisan en segundo plano y se ocultan
+    val mutedAudio by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
     /** Lo que se acaba de quitar: deja un aviso con «Deshacer» en su lugar. */
     val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, home != null) {
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, home != null) {
         val base = items.drop(skip)
         if (home == null) base
         else base.filter { e ->
             e !is FeedEntry.Video || e.key in justRemoved || com.silva.vidtube.data.HomePrefs.allowed(e.video, hidden, blocked)
+        }
+    }
+    if (home != null) {
+        LaunchedEffect(shown) {
+            com.silva.vidtube.data.AudioCheck.enqueue(shown.filterIsInstance<FeedEntry.Video>().take(40).map { it.video })
         }
     }
     val rows = androidx.compose.runtime.remember(shown, columns) { if (columns > 1) feedRows(shown, columns) else emptyList() }

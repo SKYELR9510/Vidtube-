@@ -48,7 +48,10 @@ object AutoQueue {
                 it.url != current && it.url !in played && it.url !in inQueue && HomePrefs.allowed(it)
         }
         val take = if (list.isEmpty()) TARGET else minOf(PER_VIDEO, TARGET - list.size).coerceAtLeast(1)
-        _items.value = list + fresh.take(take).map { Entry(it, mine = false) }
+        val added = fresh.take(take)
+        _items.value = list + added.map { Entry(it, mine = false) }
+        // Los mixes y conciertos se revisan: si tienen partes silenciadas, salen de la cola
+        com.silva.vidtube.data.AudioCheck.enqueue(added)
     }
 
     /** «Reproducir después»: va detrás de los demás que elegiste tú, antes que los automáticos. */
@@ -66,6 +69,13 @@ object AutoQueue {
     fun moveToFront(url: String) {
         val e = _items.value.firstOrNull { it.video.url == url } ?: return
         _items.value = listOf(e.copy(mine = true)) + _items.value.filter { it.video.url != url }
+    }
+
+    /** Quita los automáticos con audio cortado (los que agregaste tú se respetan). */
+    fun dropMuted(muted: Set<String>) {
+        if (_items.value.any { !it.mine && it.video.url in muted }) {
+            _items.value = _items.value.filter { it.mine || it.video.url !in muted }
+        }
     }
 
     fun clearAuto() {

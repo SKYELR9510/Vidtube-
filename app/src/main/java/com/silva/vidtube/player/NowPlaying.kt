@@ -371,7 +371,10 @@ object NowPlaying {
     /** «A continuación» es siempre el primero de la cola. */
     private fun watchQueue() {
         if (queueWatch?.isActive == true) return
-        queueWatch = scope.launch { AutoQueue.items.collect { _upNext.value = it.firstOrNull()?.video } }
+        queueWatch = scope.launch {
+            launch { com.silva.vidtube.data.AudioCheck.muted.collect { AutoQueue.dropMuted(it) } }
+            AutoQueue.items.collect { _upNext.value = it.firstOrNull()?.video }
+        }
     }
 
     /** «Reproducir después» desde cualquier lista (si no hay nada sonando, empieza ya). */

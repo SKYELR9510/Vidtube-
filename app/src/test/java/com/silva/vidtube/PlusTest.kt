@@ -74,3 +74,32 @@ class PlusTest {
         assertEquals(1f, PlaybackPrefs.speedFor(null))
     }
 }
+
+class AudioCheckTest {
+    private fun v(title: String, min: Long) = com.silva.vidtube.data.VideoItem(
+        url = "u$title", title = title, thumbnail = null, channelName = "c", channelUrl = null,
+        channelAvatar = null, durationSec = min * 60, views = 1, uploaded = null, isLive = false,
+    )
+
+    @org.junit.Test
+    fun soloMixesYConciertosLargos() {
+        val ac = com.silva.vidtube.data.AudioCheck
+        org.junit.Assert.assertTrue(ac.isCandidate(v("MIX CUMBIA SUREÑA 2025 | DJ Monteza", 56)))
+        org.junit.Assert.assertTrue(ac.isCandidate(v("Los Ronisch Concierto Completo de Lujo 4K", 45)))
+        org.junit.Assert.assertTrue(ac.isCandidate(v("Grupo 5 EN VIVO desde el Estadio", 90)))
+        org.junit.Assert.assertFalse(ac.isCandidate(v("Mix de recetas rápidas", 8)))   // corto
+        org.junit.Assert.assertFalse(ac.isCandidate(v("Documental de la Amazonía", 60))) // no es música
+    }
+
+    @org.junit.Test
+    fun silencioDigitalEnCualquierPunto() {
+        val ac = com.silva.vidtube.data.AudioCheck
+        val pts = ac.points(3_600_000_000L)
+        org.junit.Assert.assertEquals(12, pts.size)
+        org.junit.Assert.assertTrue(pts.first() > 60_000_000L && pts.last() < 3_550_000_000L)
+        org.junit.Assert.assertEquals(false, ac.isMutedPattern(listOf(0.4f, 0.6f, 0.3f)))
+        org.junit.Assert.assertEquals(true, ac.isMutedPattern(listOf(0.4f, 0.0f, 0.3f)))   // medio cortado
+        org.junit.Assert.assertEquals(true, ac.isMutedPattern(listOf(0.001f, 0.5f)))       // inicio cortado
+        org.junit.Assert.assertEquals(null, ac.isMutedPattern(emptyList()))
+    }
+}
