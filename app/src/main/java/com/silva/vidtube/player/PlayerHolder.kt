@@ -426,7 +426,15 @@ object PlayerHolder {
         val muxed = info.videoStreams
             .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .minByOrNull { it.height }
-        for (s in listOfNotNull(videoOnly, muxed)) {
+        // Con audio (el más liviano), para poder activar el sonido tocando la bocina
+        val audio = info.audioStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && (it.audioTrackType == null || it.audioTrackType == AudioTrackType.ORIGINAL) }
+            .filter { it.format == MediaFormat.M4A }
+            .minByOrNull { if (it.averageBitrate > 0) it.averageBitrate else Int.MAX_VALUE }
+        if (videoOnly != null && audio != null) {
+            runCatching { return MergingMediaSource(true, youtubeSource(videoOnly, info), youtubeSource(audio, info)) }
+        }
+        for (s in listOfNotNull(muxed, videoOnly)) {
             runCatching { return youtubeSource(s, info) }
         }
         return null

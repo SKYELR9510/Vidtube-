@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -322,11 +323,21 @@ private fun PreviewSurface(url: String) {
         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).graphicsLayer { this.alpha = alpha },
     )
     if (visible) {
-        Icon(
-            Icons.Filled.VolumeOff, "Sin sonido",
-            tint = Color.White,
-            modifier = Modifier.padding(8.dp).size(26.dp).clip(CircleShape).background(Color(0x99000000)).padding(4.dp),
-        )
+        // Bocina: activa o quita el sonido aquí mismo, sin abrir el video
+        val muted by com.silva.vidtube.player.PreviewPlayer.muted.collectAsState()
+        Box(
+            Modifier
+                .size(48.dp)
+                .clickable(onClickLabel = if (muted) "Activar sonido" else "Silenciar") { com.silva.vidtube.player.PreviewPlayer.toggleMute() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                if (muted) "Activar sonido" else "Silenciar",
+                tint = Color.White,
+                modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0x99000000)).padding(6.dp),
+            )
+        }
     }
 }
 

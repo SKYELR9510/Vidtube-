@@ -39,6 +39,29 @@ object PreviewPlayer {
     /** Video que se está preparando: su tarjeta pone la superficie de video (invisible hasta tener imagen). */
     val target: StateFlow<String?> = _target.asStateFlow()
 
+    private val _muted = MutableStateFlow(true)
+    /** Sin sonido por defecto; si lo activas con la bocina, las siguientes vistas previas también suenan. */
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
+    /** Bocina de la tarjeta: activa o quita el sonido sin entrar al video. */
+    fun toggleMute() {
+        val m = !_muted.value
+        _muted.value = m
+        player?.let { applyAudio(it, m) }
+    }
+
+    private fun applyAudio(p: ExoPlayer, muted: Boolean) {
+        p.volume = if (muted) 0f else 1f
+        // Solo con sonido pide el audio al sistema (así una vista previa muda no pausa tu música)
+        p.setAudioAttributes(
+            com.google.android.exoplayer2.audio.AudioAttributes.Builder()
+                .setUsage(com.google.android.exoplayer2.C.USAGE_MEDIA)
+                .setContentType(com.google.android.exoplayer2.C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            !muted,
+        )
+    }
+
     private val _showing = MutableStateFlow<String?>(null)
     /** Video cuya vista previa ya tiene imagen (la tarjeta muestra el video encima de la miniatura). */
     val showing: StateFlow<String?> = _showing.asStateFlow()
@@ -113,7 +136,6 @@ object PreviewPlayer {
             _target.value = url
             val source = runCatching { PlayerHolder.previewSource(info) }.getOrNull() ?: return@launch
             val p = player ?: ExoPlayer.Builder(app).build().also { created ->
-                created.volume = 0f
                 created.repeatMode = Player.REPEAT_MODE_OFF
                 created.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { _showing.value = wanted }
@@ -126,10 +148,13 @@ object PreviewPlayer {
                 player = created
             }
             surface?.let { p.setVideoTextureView(it) }
+            applyAudio(p, _muted.value)
             p.setMediaSource(source)
             p.prepare()
             p.playWhenReady = true
+            // Sin sonido se corta al rato; con sonido sigue (lo estás escuchando)
             delay(MAX_MS)
+            while (!_muted.value && wanted == url) delay(1_000)
             if (wanted == url) stopPlayback()
         }
     }
