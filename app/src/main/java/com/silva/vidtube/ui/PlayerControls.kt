@@ -444,6 +444,11 @@ fun PlayerControls(
           }
         }
 
+        // «Patrocinio saltado · Deshacer» (SponsorBlock)
+        SkipNoticePill(
+            Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (fullscreen) 96.dp else 46.dp)
+        )
+
         // Con los controles ocultos queda una línea fina de progreso (solo en vista normal)
         if (!visible && !fullscreen && duration > 0) {
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(2.dp).background(Color(0x40FFFFFF)))
@@ -605,6 +610,26 @@ private fun SubsButton(on: Boolean, language: String?, onTouched: () -> Unit) {
 }
 
 /** Tarjeta "Siguiente:" con miniatura y brillo rojo. */
+@Composable
+private fun SkipNoticePill(modifier: Modifier) {
+    val notice by com.silva.vidtube.player.NowPlaying.skipNotice.collectAsState()
+    val n = notice ?: return
+    LaunchedEffect(n) { delay(5_000); com.silva.vidtube.player.NowPlaying.dismissSkipNotice() }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xE6101218))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(50))
+            .padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${n.segment.label} saltado", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        androidx.compose.material3.TextButton(onClick = { com.silva.vidtube.player.NowPlaying.undoSkip() }) {
+            Text("Deshacer", color = VColors.Coral, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 @Composable
 private fun NextCard(video: com.silva.vidtube.data.VideoItem, onClick: () -> Unit) {
     Row(

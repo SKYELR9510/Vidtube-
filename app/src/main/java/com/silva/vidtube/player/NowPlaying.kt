@@ -127,6 +127,7 @@ object NowPlaying {
     fun open(context: Context, video: VideoItem, expand: Boolean = true, auto: Boolean = false) {
         val appContext = context.applicationContext
         attachListener(appContext)
+        watchQueue()
         val current = _state.value
         if (expand) _expanded.value = true
         if (current != null && current.video.url == video.url && current.error == null) return
@@ -138,9 +139,12 @@ object NowPlaying {
             while (backStack.size > 30) backStack.removeFirst()
         }
         PlayerHolder.playerOrNull?.stop()
+        sponsorJob?.cancel()
+        _skipNotice.value = null
         val quality = Library.settings.value.quality
         _state.value = State(video = video, quality = quality)
-        _upNext.value = null
+        // La cola sigue si este era el siguiente; si elegiste otro, se rehace con lo nuevo
+        AutoQueue.onOpened(video)
 
         loadJob?.cancel()
         // Enlaces propios (Drive, Dropbox, archivos de video): se reproducen directo, sin YouTube
@@ -192,9 +196,16 @@ object NowPlaying {
                 Library.addRecommendations(
                     info.relatedItems.filterIsInstance<StreamInfoItem>().map { VideoItem.from(it) }
                 )
-                val next = pickNext(info)
-                _upNext.value = next
+                // Cola infinita: se rellena con lo relacionado a lo que estás viendo
+                AutoQueue.refill(
+                    info.relatedItems.filterIsInstance<StreamInfoItem>().map { VideoItem.from(it) },
+                    played.toSet(), full.url,
+                )
+                if (AutoQueue.next() == null) AutoQueue.refill(listOfNotNull(pickNext(info)), emptySet(), full.url)
+                val next = AutoQueue.next()
                 PlayerHolder.play(appContext, info, quality, Library.position(full.url))
+                applyTweaks(full.channelUrl)
+                startSponsor(full.url)
                 startStallWatch(appContext, info, quality)
                 autoFailures = 0
                 com.silva.vidtube.update.Updater.reportPlaybackResult(success = true, networkError = false)
@@ -214,7 +225,7 @@ object NowPlaying {
                 if (auto && autoFailures < 3) {
                     autoFailures++
                     played.add(video.url)
-                    val fallback = lastInfo?.let { pickNext(it) }
+                    val fallback = AutoQueue.next() ?: lastInfo?.let { pickNext(it) }
                     if (fallback != null) open(appContext, fallback, expand = false, auto = true)
                     else releaseWakeLock()
                 } else {
@@ -353,6 +364,87 @@ object NowPlaying {
     }
 
     /** Siguiente video: el primer relacionado que no se haya visto en esta sesión. */
+    // ---------- Cola, velocidad por canal, silencios y patrocinios ----------
+
+    private var queueWatch: Job? = null
+
+    /** «A continuación» es siempre el primero de la cola. */
+    private fun watchQueue() {
+        if (queueWatch?.isActive == true) return
+        queueWatch = scope.launch { AutoQueue.items.collect { _upNext.value = it.firstOrNull()?.video } }
+    }
+
+    /** «Reproducir después» desde cualquier lista (si no hay nada sonando, empieza ya). */
+    fun playLater(context: Context, video: VideoItem) {
+        watchQueue()
+        if (_state.value == null) open(context, video) else AutoQueue.playLater(video)
+    }
+
+    private val _speed = MutableStateFlow(1f)
+    /** Velocidad actual del video. */
+    val speed: StateFlow<Float> = _speed.asStateFlow()
+
+    private fun applyTweaks(channelUrl: String?) {
+        val p = PlayerHolder.playerOrNull ?: return
+        val sp = com.silva.vidtube.data.PlaybackPrefs.speedFor(channelUrl)
+        p.setPlaybackSpeed(sp)
+        _speed.value = sp
+        p.skipSilenceEnabled = com.silva.vidtube.data.PlaybackPrefs.skipSilence.value
+    }
+
+    /** Cambia la velocidad y la recuerda para el canal de este video. */
+    fun setSpeed(speed: Float) {
+        PlayerHolder.playerOrNull?.setPlaybackSpeed(speed)
+        _speed.value = speed
+        com.silva.vidtube.data.PlaybackPrefs.setSpeed(_state.value?.video?.channelUrl, speed)
+    }
+
+    fun setSkipSilence(v: Boolean) {
+        com.silva.vidtube.data.PlaybackPrefs.setSkipSilence(v)
+        PlayerHolder.playerOrNull?.skipSilenceEnabled = v
+    }
+
+    /** Aviso «Patrocinio saltado · Deshacer». */
+    data class SkipNotice(val segment: com.silva.vidtube.data.SponsorBlock.Segment, val at: Long = System.currentTimeMillis())
+
+    private val _skipNotice = MutableStateFlow<SkipNotice?>(null)
+    val skipNotice: StateFlow<SkipNotice?> = _skipNotice.asStateFlow()
+    private var sponsorJob: Job? = null
+    /** Segmentos ya saltados o que el usuario quiso ver: no se vuelven a saltar en este video. */
+    private val sponsorAllowed = HashSet<String>()
+
+    private fun startSponsor(url: String) {
+        sponsorJob?.cancel()
+        sponsorAllowed.clear()
+        val cfg = com.silva.vidtube.data.PlaybackPrefs.sponsor.value
+        if (!cfg.enabled) return
+        sponsorJob = scope.launch {
+            val segs = runCatching { com.silva.vidtube.data.SponsorBlock.segments(url, cfg.categories) }.getOrDefault(emptyList())
+            if (segs.isEmpty()) return@launch
+            while (true) {
+                delay(400)
+                if (_state.value?.video?.url != url) return@launch
+                val p = PlayerHolder.playerOrNull ?: continue
+                if (!p.isPlaying) continue
+                val pos = p.currentPosition
+                val seg = segs.firstOrNull { it.uuid !in sponsorAllowed && pos >= it.startMs && pos < it.endMs - 700 } ?: continue
+                sponsorAllowed += seg.uuid // solo una vez: si retrocedes a propósito, se respeta
+                val dur = p.duration
+                if (dur > 0 && seg.endMs >= dur - 1_000) p.seekTo(dur) else p.seekTo(seg.endMs)
+                _skipNotice.value = SkipNotice(seg)
+            }
+        }
+    }
+
+    /** Deshacer el salto: vuelve al inicio del segmento. */
+    fun undoSkip() {
+        val n = _skipNotice.value ?: return
+        PlayerHolder.playerOrNull?.seekTo(n.segment.startMs)
+        _skipNotice.value = null
+    }
+
+    fun dismissSkipNotice() { _skipNotice.value = null }
+
     private fun pickNext(info: StreamInfo): VideoItem? =
         info.relatedItems
             .filterIsInstance<StreamInfoItem>()
@@ -430,7 +522,8 @@ object NowPlaying {
         // Primero limpiamos el estado para que el aviso del reproductor no vuelva a llamar aquí
         _expanded.value = false
         _state.value = null
-        _upNext.value = null
+        AutoQueue.clear()
+        sponsorJob?.cancel()
         PlayerHolder.stop(context.applicationContext)
         releaseWakeLock()
     }

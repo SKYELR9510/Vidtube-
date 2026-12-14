@@ -26,6 +26,9 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Wifi
@@ -90,6 +93,32 @@ fun SettingsScreen(onBack: () -> Unit, onDownloads: () -> Unit) {
                     Icons.Outlined.PictureInPicture, "Imagen en imagen",
                     "Ventana flotante al salir de la app viendo un video", settings.pictureInPicture,
                 ) { v -> Library.updateSettings { it.copy(pictureInPicture = v) } }
+            }
+            Group("Reproducción inteligente") {
+                val sponsor by com.silva.vidtube.data.PlaybackPrefs.sponsor.collectAsState()
+                val skipSilence by com.silva.vidtube.data.PlaybackPrefs.skipSilence.collectAsState()
+                val speeds by com.silva.vidtube.data.PlaybackPrefs.speeds.collectAsState()
+                SwitchRow(
+                    Icons.Outlined.FastForward, "Saltar patrocinios",
+                    "Salta solo los «este video está patrocinado por…», autopromoción y pedidos de suscripción (datos de SponsorBlock)",
+                    sponsor.enabled,
+                ) { v -> com.silva.vidtube.data.PlaybackPrefs.setSponsor(sponsor.copy(enabled = v)) }
+                if (sponsor.enabled) {
+                    SwitchRow(
+                        Icons.Outlined.SkipNext, "También intros y finales",
+                        "Salta además las intros, los finales y los avances", sponsor.introsOutros,
+                    ) { v -> com.silva.vidtube.data.PlaybackPrefs.setSponsor(sponsor.copy(introsOutros = v)) }
+                }
+                SwitchRow(
+                    Icons.Outlined.GraphicEq, "Saltar silencios",
+                    "Acelera las pausas largas en todos los videos", skipSilence,
+                ) { v -> com.silva.vidtube.player.NowPlaying.setSkipSilence(v) }
+                if (speeds.isNotEmpty()) {
+                    MenuRow(
+                        Icons.Outlined.Speed, "Velocidades por canal",
+                        "${speeds.size} canales con su velocidad guardada · toca para volver todos a 1×",
+                    ) { speeds.keys.toList().forEach { com.silva.vidtube.data.PlaybackPrefs.setSpeed(it, 1f) } }
+                }
             }
             Group("Inicio") {
                 val preview by com.silva.vidtube.data.HomePrefs.preview.collectAsState()

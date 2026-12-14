@@ -420,6 +420,17 @@ fun VideoMenu(
                     },
                 )
             }
+            if (!video.isLive && !video.isShort) {
+                val ctx = LocalContext.current
+                DropdownMenuItem(
+                    text = { Text("Reproducir después") },
+                    onClick = {
+                        open = false
+                        com.silva.vidtube.player.NowPlaying.playLater(ctx, video)
+                        android.widget.Toast.makeText(ctx, "Agregado a tu cola", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                )
+            }
             if (onHide != null) {
                 DropdownMenuItem(
                     text = { Text("No me interesa") },

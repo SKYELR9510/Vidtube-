@@ -80,6 +80,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -203,7 +206,8 @@ fun VideoScreen(
 
     val upNext by NowPlaying.upNext.collectAsState()
     val badge = if (state.qualities.isNotEmpty()) qualityBadge(state.quality) else null
-    val onQuality: (() -> Unit)? = if (state.qualities.isNotEmpty() && !state.video.isLive) ({ qualitySheet.value = true }) else null
+    // Ajustes del video (calidad, velocidad, silencios): para todo lo que no sea un directo
+    val onQuality: (() -> Unit)? = if (!state.video.isLive && state.info != null) ({ qualitySheet.value = true }) else null
 
     if (fullscreen) {
         var zoom by rememberSaveable { mutableStateOf(false) }
@@ -657,6 +661,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 )
             }
         }
+        item("queue") { QueueSection(onChannel) }
         if (showRelated) {
             if (cols <= 1) {
                 items(related, key = { "rel:" + it.url }) { v ->
@@ -747,6 +752,74 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
     if (qualitySheet.value) QualitySheet(state)
 }
 
+/**
+ * Tu cola: se arma sola con lo relacionado a lo que ves y nunca se acaba.
+ * Tocar un video lo reproduce ya; la X lo quita. «Reproducir después» (menú ⋮) agrega los tuyos primero.
+ */
+@Composable
+private fun QueueSection(onChannel: (String) -> Unit) {
+    val context = LocalContext.current
+    val queue by com.silva.vidtube.player.AutoQueue.items.collectAsState()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (queue.isEmpty()) return
+    val shown = if (expanded) queue else queue.take(3)
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp)).background(VColors.Card).padding(vertical = 8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tu cola", color = VColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Se llena sola con lo que estás viendo · ${queue.size} videos", color = VColors.Secondary, fontSize = 12.sp)
+            }
+            if (queue.any { !it.mine }) {
+                TextButton(onClick = { com.silva.vidtube.player.AutoQueue.clearAuto() }) {
+                    Text("Rehacer", color = VColors.Secondary, fontSize = 13.sp)
+                }
+            }
+        }
+        shown.forEachIndexed { i, e ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable {
+                        com.silva.vidtube.player.AutoQueue.moveToFront(e.video.url)
+                        NowPlaying.playNext(context)
+                    }
+                    .padding(start = 14.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(VColors.Chip)) {
+                    coil.compose.AsyncImage(
+                        model = e.video.thumbnail, contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                    )
+                    if (i == 0) Text(
+                        "Sigue", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(6.dp))
+                            .background(VColors.Red).padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(e.video.title, color = VColors.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (if (e.mine) "Agregado por ti · " else "") + e.video.channelName,
+                        color = VColors.Secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = { com.silva.vidtube.player.AutoQueue.remove(e.video.url) }) {
+                    Icon(Icons.Outlined.Close, "Quitar de la cola", tint = VColors.Secondary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        if (queue.size > 3) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 6.dp)) {
+                Text(if (expanded) "Ver menos" else "Ver toda la cola (${queue.size})", color = VColors.Text, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QualitySheet(state: NowPlaying.State) {
@@ -755,13 +828,58 @@ private fun QualitySheet(state: NowPlaying.State) {
         onDismissRequest = { qualitySheet.value = false },
         containerColor = VColors.Surface,
     ) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.padding(bottom = 24.dp).verticalScroll(rememberScrollState())) {
+            // Velocidad: se recuerda para el canal de este video
+            val speed by NowPlaying.speed.collectAsState()
+            val skipSilence by com.silva.vidtube.data.PlaybackPrefs.skipSilence.collectAsState()
             Text(
+                "Velocidad",
+                color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.silva.vidtube.data.PlaybackPrefs.SPEEDS.forEach { sp ->
+                    val on = sp == speed
+                    Text(
+                        com.silva.vidtube.data.PlaybackPrefs.label(sp),
+                        color = if (on) VColors.Background else VColors.Text,
+                        fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (on) VColors.Text else VColors.Chip)
+                            .clickable { NowPlaying.setSpeed(sp) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+            Text(
+                if (state.video.channelName.isNotBlank()) "Se recuerda para ${state.video.channelName}: la próxima vez sus videos empiezan a esta velocidad."
+                else "Se recuerda para este canal.",
+                color = VColors.Secondary, fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().clickable { NowPlaying.setSkipSilence(!skipSilence) }
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Saltar silencios", color = VColors.Text, fontSize = 15.sp)
+                    Text("Acelera las pausas largas (ideal para clases y podcasts)", color = VColors.Secondary, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = skipSilence, onCheckedChange = { NowPlaying.setSkipSilence(it) },
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = VColors.Red),
+                )
+            }
+            if (state.qualities.isNotEmpty()) Text(
                 "Calidad del video",
                 color = VColors.Text,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
             )
             state.qualities.forEach { q ->
                 Row(

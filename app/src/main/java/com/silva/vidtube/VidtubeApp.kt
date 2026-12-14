@@ -36,6 +36,7 @@ class VidtubeApp : Application() {
         Library.init(this)
         com.silva.vidtube.data.FeedCache.init(this)
         com.silva.vidtube.data.HomePrefs.init(this)
+        com.silva.vidtube.data.PlaybackPrefs.init(this)
         com.silva.vidtube.data.Tmdb.init(this)
         com.silva.vidtube.data.UserLinks.init(this)
         com.silva.vidtube.data.PanelLinks.init(this)
