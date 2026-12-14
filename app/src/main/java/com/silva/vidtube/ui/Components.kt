@@ -271,7 +271,8 @@ fun VideoCard(
             Thumbnail(video, Modifier.fillMaxSize(), rounded = 14.dp)
             if (preview) PreviewSurface(video.url)
         }
-        Row(Modifier.padding(start = VSpace.md, top = VSpace.sm, bottom = VSpace.lg)) {
+        // Mismo margen izquierdo que la miniatura: el avatar queda alineado con su borde
+        Row(Modifier.padding(start = VSpace.sm, top = VSpace.sm, bottom = VSpace.lg)) {
             if (showChannelAvatar) {
                 Avatar(
                     video.channelAvatar,

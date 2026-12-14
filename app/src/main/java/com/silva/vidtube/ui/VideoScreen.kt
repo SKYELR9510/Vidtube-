@@ -59,6 +59,11 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwitchDefaults
 import com.silva.vidtube.download.Downloads
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -422,8 +427,9 @@ private fun RelatedPane(info: StreamInfo, onChannel: (String) -> Unit, modifier:
                 modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 8.dp),
             )
         }
+        // Columna lateral angosta: filas compactas (miniatura a la izquierda), como en YouTube
         items(related, key = { "side:" + it.url }) { v ->
-            VideoCard(v, onClick = { NowPlaying.open(context, v) }, onChannel = onChannel)
+            VideoRow(v, onClick = { NowPlaying.open(context, v) }, onChannel = onChannel)
         }
         item("bottom") { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
     }
@@ -458,7 +464,20 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
 
     var comments by remember(video.url) { mutableStateOf<List<Comment>?>(null) }
     var commentCount by remember(video.url) { mutableStateOf(-1) }
-    LaunchedEffect(video.url) {
+    // Si no cargan (conexión o YouTube) se dice así y se puede reintentar; no es lo mismo que «desactivados»
+    var commentsFailed by remember(video.url) { mutableStateOf(false) }
+    var commentsTry by remember(video.url) { mutableStateOf(0) }
+    val snack = remember { SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Aviso abajo con «Deshacer» (reemplaza a los Toast, que no se pueden revertir). */
+    fun showNotice(message: String, undo: (() -> Unit)? = null) {
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            val r = snack.showSnackbar(message, actionLabel = if (undo != null) "Deshacer" else null, duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+    LaunchedEffect(video.url, commentsTry) {
         // Primero que arranque el video: los comentarios no compiten con él por la conexión
         kotlinx.coroutines.withTimeoutOrNull(3_000) {
             while (com.silva.vidtube.player.PlayerHolder.playerOrNull?.playbackState != com.google.android.exoplayer2.Player.STATE_READY) {
@@ -470,7 +489,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 comments = list
                 commentCount = count
             }
-            .onFailure { comments = emptyList() }
+            .onFailure { comments = emptyList(); commentsFailed = true }
     }
 
     val related = remember(info) {
@@ -484,6 +503,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
     )
 
     val cols = videoColumns()
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize()) {
         item("title") {
             Column(
@@ -501,21 +521,26 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
+                // «...más» en el color del texto: se nota que la línea abre la descripción
                 Text(
-                    joinDot(viewsText(video.views), video.uploaded) + "  ...más",
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append(joinDot(viewsText(video.views), video.uploaded))
+                        append("  ")
+                        pushStyle(androidx.compose.ui.text.SpanStyle(color = VColors.Text, fontWeight = FontWeight.SemiBold))
+                        append("...más")
+                        pop()
+                    },
                     color = VColors.Secondary,
                     style = VType.Meta,
                 )
             }
         }
         item("channel") {
+            // Sin caja: la fila del canal va directo sobre el fondo, como el título
             Row(
                 Modifier
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(VColors.Card)
-                    .padding(10.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
@@ -546,7 +571,8 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
         item("actions") {
             val likedList by Library.liked.collectAsState()
             val liked = likedList.any { it.url == video.url }
-            var disliked by remember(video.url) { mutableStateOf(false) }
+            val dislikedSet by Library.disliked.collectAsState()
+            val disliked = video.url in dislikedSet
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -560,12 +586,9 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                         Row(
                             Modifier.clickable {
                                 val added = Library.toggleLike(video)
-                                if (added) disliked = false
-                                Toast.makeText(
-                                    context,
-                                    if (added) "Agregado a Videos que me gustan" else "Quitado de Videos que me gustan",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
+                                showNotice(if (added) "Agregado a Videos que me gustan" else "Quitado de Videos que me gustan") {
+                                    Library.toggleLike(video)
+                                }
                             }.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -583,10 +606,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                         }
                         Box(Modifier.width(1.dp).height(20.dp).background(VColors.Divider))
                         Box(
-                            Modifier.clickable {
-                                disliked = !disliked
-                                if (disliked && liked) Library.toggleLike(video)
-                            }.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
+                            Modifier.clickable { Library.toggleDislike(video) }.padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)
                         ) {
                             Icon(
                                 if (disliked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown, "No me gusta",
@@ -607,11 +627,9 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                         if (saved) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
                     ) {
                         val added = Library.toggleWatchLater(video)
-                        Toast.makeText(
-                            context,
-                            if (added) "Guardado en Ver más tarde" else "Quitado de Ver más tarde",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        showNotice(if (added) "Guardado en Ver más tarde" else "Quitado de Ver más tarde") {
+                            Library.toggleWatchLater(video)
+                        }
                     }
                 }
                 if (state.qualities.isNotEmpty() && !video.isLive) {
@@ -626,7 +644,10 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
             item("chapters") { ChaptersRow(chapterList, video.thumbnail) }
         }
         item("comments") {
-            CommentsTeaser(comments, commentCount) { if (!comments.isNullOrEmpty()) showComments = true }
+            CommentsTeaser(comments, commentCount, commentsFailed) {
+                if (commentsFailed) { comments = null; commentsFailed = false; commentsTry++ }
+                else if (!comments.isNullOrEmpty()) showComments = true
+            }
         }
         item("upnext") {
             Row(
@@ -680,6 +701,10 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
         }
         item("bottom") { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
     }
+    SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
+        Snackbar(data, containerColor = VColors.Raise, contentColor = VColors.Text, actionColor = VColors.Coral)
+    }
+    }
 
     if (showDescription) {
         ModalBottomSheet(
@@ -727,7 +752,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                             .clickable {
                                 Downloads.enqueue(context, info, opt)
                                 showDownload = false
-                                Toast.makeText(context, "Descargando… míralo en Tú › Descargas", Toast.LENGTH_SHORT).show()
+                                showNotice("Descargando… lo encuentras en Biblioteca › Descargas")
                             }
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -904,15 +929,14 @@ private fun QualitySheet(state: NowPlaying.State) {
 private fun compactSubs(n: Long) = if (n < 0) "" else compactNumber(n) + " suscriptores"
 
 @Composable
-private fun CommentsTeaser(comments: List<Comment>?, count: Int, onClick: () -> Unit) {
+private fun CommentsTeaser(comments: List<Comment>?, count: Int, failed: Boolean, onClick: () -> Unit) {
+    // Sin caja: separado por divisores finos, como el resto de la página
+    HorizontalDivider(color = VColors.Divider, modifier = Modifier.padding(horizontal = 12.dp))
     Column(
         Modifier
-            .padding(horizontal = 12.dp, vertical = 4.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(VColors.Card)
             .clickable(onClick = onClick)
-            .padding(14.dp)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Comentarios", color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.SemiBold)
@@ -924,6 +948,7 @@ private fun CommentsTeaser(comments: List<Comment>?, count: Int, onClick: () -> 
         Spacer(Modifier.height(8.dp))
         when {
             comments == null -> Text("Cargando…", color = VColors.Secondary, style = VType.Meta)
+            failed -> Text("No se pudieron cargar. Toca para reintentar.", color = VColors.Secondary, style = VType.Meta)
             comments.isEmpty() -> Text(
                 if (count == -1) "Los comentarios están desactivados." else "No hay comentarios.",
                 color = VColors.Secondary,
@@ -939,7 +964,8 @@ private fun CommentsTeaser(comments: List<Comment>?, count: Int, onClick: () -> 
             }
         }
     }
-    Spacer(Modifier.height(12.dp))
+    HorizontalDivider(color = VColors.Divider, modifier = Modifier.padding(horizontal = 12.dp))
+    Spacer(Modifier.height(4.dp))
 }
 
 @Composable

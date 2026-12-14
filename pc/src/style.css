@@ -131,6 +131,10 @@ img { display: block; }
 .empty h3 { color: var(--text); font-size: 20px; margin: 0 0 8px; }
 .toast { position: fixed; bottom: 26px; left: 50%; transform: translate(-50%, 20px); background: var(--text); color: var(--bg); box-shadow: var(--shadow-lg); padding: 12px 22px; border-radius: 12px; opacity: 0; transition: .25s; z-index: 200; font-weight: 500; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+.toast { display: flex; align-items: center; gap: 18px; }
+/* El aviso va invertido (claro en tema oscuro y al revés): el coral se ajusta para leerse encima */
+.toast-undo { color: #C8243F; font-weight: 700; }
+:root[data-theme="light"] .toast-undo { color: #FF405B; }
 
 /* Banner cinematográfico */
 .hero { position: relative; border-radius: var(--r-lg); overflow: hidden; aspect-ratio: 21 / 8; min-height: 300px; max-height: 470px; width: 100%; background: var(--chip); }
@@ -251,7 +255,7 @@ img { display: block; }
 .player-host { width: 100%; }
 .w-title { font-size: 22px; font-weight: 800; margin: 16px 0 12px; line-height: 1.3; }
 .w-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-.w-channel { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.w-channel { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
 .w-chname { cursor: pointer; min-width: 0; margin-right: 10px; }
 .w-chname b, .w-chname span { display: block; }
 .w-chname span { color: var(--muted); font-size: 13px; }
@@ -267,7 +271,8 @@ img { display: block; }
 .desc-text { white-space: pre-wrap; max-height: 64px; overflow: hidden; margin-top: 6px; line-height: 1.5; }
 .desc.open .desc-text { max-height: none; }
 .desc-more { font-weight: 700; margin-top: 6px; }
-.comments { margin-top: 16px; padding: 16px 18px; }
+/* Sin caja: el canal y los comentarios van sobre el fondo, separados por una línea fina */
+.comments { margin-top: 16px; padding: 18px 0 0; border-top: 1px solid var(--divider); }
 .comments h3 { margin: 0 0 14px; }
 .cm { display: flex; gap: 12px; margin-bottom: 16px; font-size: 14px; }
 .cm p { margin: 4px 0; white-space: pre-wrap; line-height: 1.45; }
