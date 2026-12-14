@@ -48,6 +48,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +63,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.layout.statusBarsPadding
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.foundation.combinedClickable
@@ -316,7 +322,33 @@ fun HomeScreen(
         }
     }
 
+    // Cabecera, chips y buscador se esconden al bajar por el feed y vuelven al subir un poco:
+    // así los videos usan casi toda la pantalla (antes la interfaz fija ocupaba ~270 dp).
+    var chromeVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
+    LaunchedEffect(vm.selected) { chromeVisible = true }
+    val hideOnScroll = androidx.compose.runtime.remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (available.y < -6f) chromeVisible = false
+                else if (available.y > 6f) chromeVisible = true
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
+        val showChrome = chromeVisible || vm.selected == "tvabierta"
+        // Sin cabecera, igual se respeta la barra de estado
+        if (!showChrome) Spacer(Modifier.fillMaxWidth().statusBarsPadding())
+        AnimatedVisibility(
+            visible = showChrome,
+            enter = expandVertically(expandFrom = Alignment.Top),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top),
+        ) {
+        Column {
         // Cabecera mínima: logo y perfil (el buscador va abajo, al alcance del pulgar)
         VTopBar(leading = { VidtubeLogo() }) {
             ProfileButton(onLibrary = onLibrary, onSettings = onSettings)
@@ -339,12 +371,13 @@ fun HomeScreen(
                 item("new_feed") { NewFeedChip(showLabel = myFeeds.isEmpty()) { feedDialogNew = true } }
             }
             items(vm.chips.drop(2), key = { it.id }) { chip ->
-                CategoryChip(chip.label, chip.icon, chip.id == vm.selected) {
-                    // TV abierta se abre en su propia pantalla
-                    if (chip.id == "tvabierta") onTv() else vm.selected = chip.id
-                }
+                // Todos los chips filtran aquí mismo (TV abierta incluida): ninguno salta a otra pantalla
+                CategoryChip(chip.label, chip.icon, chip.id == vm.selected) { vm.selected = chip.id }
             }
-            item("more_cats") { CategoryChip("Más categorías", Icons.Outlined.Explore, false, onSearch) }
+            // Este sí lleva a otra pantalla, por eso es solo un ícono con flecha y no un filtro más
+            item("more_cats") { MoreCategoriesChip(onSearch) }
+        }
+        }
         }
         var scrollToFeed by androidx.compose.runtime.remember { mutableStateOf(0) }
         val subsNow by Library.subscriptions.collectAsState()
@@ -398,7 +431,7 @@ fun HomeScreen(
         PullToRefreshBox(
             isRefreshing = paged.refreshing,
             onRefresh = { com.silva.vidtube.data.Repository.clearSubscriptionCache(); paged.refresh(); if (moviesChip || seriesChip) moviesVm.load(tv = seriesChip, force = true) },
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).nestedScroll(hideOnScroll),
         ) {
             key(vm.selected) {
                 val listState = rememberLazyListState()
@@ -424,8 +457,14 @@ fun HomeScreen(
                 )
             }
         }
-        // Buscador fijo abajo (el mismo de antes en Explorar): al tocarlo se abre con el teclado listo
-        HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
+        // Buscador abajo, al alcance del pulgar: se esconde con la cabecera al bajar por el feed
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = expandVertically(expandFrom = Alignment.Bottom),
+            exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
+        }
     }
 
     if (feedDialogNew || feedDialog != null) {
@@ -586,6 +625,26 @@ fun HomeSearchBar(onClick: () -> Unit) {
             Spacer(Modifier.width(10.dp))
             Text("Buscar videos, canales, música…", color = VColors.Secondary, fontSize = 15.sp)
         }
+    }
+}
+
+/** «Más categorías»: abre Explorar. Va con contorno para que no parezca un filtro del Inicio. */
+@Composable
+private fun MoreCategoriesChip(onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .border(1.dp, VColors.Divider, RoundedCornerShape(50))
+            .clickable(onClickLabel = "Abrir Explorar", onClick = onClick)
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Explore, null, tint = VColors.Muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Más categorías", color = VColors.Secondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.width(4.dp))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = VColors.Muted, modifier = Modifier.size(16.dp))
     }
 }
 
