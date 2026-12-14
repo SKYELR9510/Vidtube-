@@ -220,7 +220,8 @@ fun VideoScreen(
         val info = state.info
         val likedList by Library.liked.collectAsState()
         val liked = likedList.any { it.url == state.video.url }
-        var disliked by remember(state.video.url) { mutableStateOf(false) }
+        val dislikedSet by Library.disliked.collectAsState()
+        val disliked = state.video.url in dislikedSet
         val savedList by Library.watchLater.collectAsState()
         val saved = savedList.any { it.url == state.video.url }
         // Canal • duración • año
@@ -255,7 +256,7 @@ fun VideoScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            Modifier.clickable { if (Library.toggleLike(state.video)) disliked = false }
+                            Modifier.clickable { Library.toggleLike(state.video) }
                                 .padding(start = 18.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -272,8 +273,7 @@ fun VideoScreen(
                         Box(Modifier.width(1.dp).height(24.dp).background(Color(0x55FFFFFF)))
                         Box(
                             Modifier.clickable {
-                                disliked = !disliked
-                                if (disliked && liked) Library.toggleLike(state.video)
+                                Library.toggleDislike(state.video)
                             }.padding(start = 12.dp, end = 18.dp, top = 9.dp, bottom = 9.dp)
                         ) {
                             Icon(

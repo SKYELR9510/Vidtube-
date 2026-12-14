@@ -326,18 +326,30 @@ fun HomeScreen(
     // así los videos usan casi toda la pantalla (antes la interfaz fija ocupaba ~270 dp).
     var chromeVisible by androidx.compose.runtime.remember { mutableStateOf(true) }
     LaunchedEffect(vm.selected) { chromeVisible = true }
-    val hideOnScroll = androidx.compose.runtime.remember {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val hideAfterPx = with(density) { 40.dp.toPx() }
+    val showAfterPx = with(density) { 24.dp.toPx() }
+    val hideOnScroll = androidx.compose.runtime.remember(hideAfterPx, showAfterPx) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var drift = 0f
             override fun onPreScroll(
                 available: androidx.compose.ui.geometry.Offset,
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
             ): androidx.compose.ui.geometry.Offset {
-                if (available.y < -6f) chromeVisible = false
-                else if (available.y > 6f) chromeVisible = true
+                // Se acumula el desplazamiento y solo se cambia al pasar ~40 px en un sentido:
+                // así no parpadea con dedos temblorosos y el estado se escribe pocas veces.
+                val dy = available.y
+                if (dy == 0f) return androidx.compose.ui.geometry.Offset.Zero
+                drift = if ((dy < 0f) == (drift < 0f)) drift + dy else dy
+                if (drift < -hideAfterPx && chromeVisible) chromeVisible = false
+                else if (drift > showAfterPx && !chromeVisible) chromeVisible = true
                 return androidx.compose.ui.geometry.Offset.Zero
             }
         }
     }
+
+    // Animación corta: la lista se reacomoda pocos cuadros y se siente ágil
+    val chromeAnim = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntSize>(180)
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
         val showChrome = chromeVisible || vm.selected == "tvabierta"
@@ -345,8 +357,8 @@ fun HomeScreen(
         if (!showChrome) Spacer(Modifier.fillMaxWidth().statusBarsPadding())
         AnimatedVisibility(
             visible = showChrome,
-            enter = expandVertically(expandFrom = Alignment.Top),
-            exit = shrinkVertically(shrinkTowards = Alignment.Top),
+            enter = expandVertically(chromeAnim, expandFrom = Alignment.Top),
+            exit = shrinkVertically(chromeAnim, shrinkTowards = Alignment.Top),
         ) {
         Column {
         // Cabecera mínima: logo y perfil (el buscador va abajo, al alcance del pulgar)
@@ -460,8 +472,8 @@ fun HomeScreen(
         // Buscador abajo, al alcance del pulgar: se esconde con la cabecera al bajar por el feed
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = expandVertically(expandFrom = Alignment.Bottom),
-            exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
+            enter = expandVertically(chromeAnim, expandFrom = Alignment.Bottom),
+            exit = shrinkVertically(chromeAnim, shrinkTowards = Alignment.Bottom),
         ) {
             HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
         }
