@@ -59,6 +59,10 @@ object Library {
     /** Videos que me gustan (botón 👍 del reproductor). */
     val liked: StateFlow<List<VideoItem>> = _liked.asStateFlow()
 
+    private val _disliked = MutableStateFlow<Set<String>>(emptySet())
+    /** Videos marcados con 👎 (solo se guarda el enlace, para que la marca siga al volver). */
+    val disliked: StateFlow<Set<String>> = _disliked.asStateFlow()
+
     private val _settings = MutableStateFlow(Settings())
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
@@ -104,6 +108,10 @@ object Library {
         _history.value = readArray("history").map { VideoItem.fromJson(it) }
         _watchLater.value = readArray("watch_later").map { VideoItem.fromJson(it) }
         _liked.value = readArray("liked").map { VideoItem.fromJson(it) }
+        _disliked.value = runCatching {
+            val arr = JSONArray(prefs.getString("disliked", "[]") ?: "[]")
+            (0 until arr.length()).map { arr.getString(it) }.toSet()
+        }.getOrDefault(emptySet())
         _searches.value = runCatching {
             val arr = JSONArray(prefs.getString("searches", "[]") ?: "[]")
             (0 until arr.length()).map { arr.getString(it) }
@@ -281,6 +289,14 @@ object Library {
         persist(prefs, "searches") { JSONArray().apply { list.forEach { put(it) } }.toString() }
     }
 
+    /** Borra una sola búsqueda reciente (botón ✕ de la lista). */
+    fun removeSearch(query: String) {
+        ensureLoaded()
+        _searches.value = _searches.value.filterNot { it.equals(query, true) }
+        val list = _searches.value
+        persist(prefs, "searches") { JSONArray().apply { list.forEach { put(it) } }.toString() }
+    }
+
     // ---------- Ver más tarde ----------
     fun isInWatchLater(url: String): Boolean {
         ensureLoaded()
@@ -306,6 +322,23 @@ object Library {
         val added = !isLiked(video.url)
         _liked.value = if (added) listOf(video) + _liked.value else _liked.value.filterNot { it.url == video.url }
         writeVideos("liked", _liked.value)
+        if (added && video.url in _disliked.value) {
+            _disliked.value = _disliked.value - video.url
+            val list = _disliked.value
+            persist(prefs, "disliked") { JSONArray().apply { list.forEach { put(it) } }.toString() }
+        }
+        return added
+    }
+
+    /** Marca o quita 👎. Devuelve true si quedó marcado. Marcarlo quita el 👍. */
+    fun toggleDislike(video: VideoItem): Boolean {
+        ensureLoaded()
+        val added = video.url !in _disliked.value
+        _disliked.value = if (added) (_disliked.value + video.url).toList().takeLast(500).toSet()
+        else _disliked.value - video.url
+        if (added && isLiked(video.url)) toggleLike(video)
+        val list = _disliked.value
+        persist(prefs, "disliked") { JSONArray().apply { list.forEach { put(it) } }.toString() }
         return added
     }
 

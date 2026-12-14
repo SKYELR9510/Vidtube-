@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { createPlayer } from './player.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
+  isDisliked, toggleDislike, clearDislike, removeSearch,
   isSub, toggleSub, addSearch, setSettings, interests, position, savePosition,
 } from './store.js';
 
@@ -13,11 +14,15 @@ const app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const dot = (...p) => p.filter(Boolean).map(esc).join(' · ');
-function toast(msg) {
-  const t = el(`<div class="toast">${esc(msg)}</div>`);
+// Aviso abajo; con undo lleva «Deshacer» y dura un poco más (como en Android)
+function toast(msg, undo) {
+  document.querySelectorAll('.toast').forEach((x) => x.remove());
+  const t = el(`<div class="toast" role="status">${esc(msg)}${undo ? '<button class="toast-undo">Deshacer</button>' : ''}</div>`);
   document.body.appendChild(t);
+  const close = () => { t.classList.remove('on'); setTimeout(() => t.remove(), 300); };
+  if (undo) t.querySelector('.toast-undo').onclick = () => { undo(); close(); };
   setTimeout(() => t.classList.add('on'));
-  setTimeout(() => { t.classList.remove('on'); setTimeout(() => t.remove(), 300); }, 2200);
+  setTimeout(close, undo ? 4500 : 2200);
 }
 const applyTheme = () => document.documentElement.dataset.theme = store.settings.light ? 'light' : 'dark';
 applyTheme();
@@ -160,10 +165,13 @@ input.addEventListener('input', () => {
 input.addEventListener('focus', () => { if (!input.value.trim()) renderSug(store.searches.slice(0, 8), true); });
 input.addEventListener('blur', () => setTimeout(() => sug.classList.remove('open'), 150));
 function renderSug(list, recent) {
-  sug.innerHTML = list.map((s) => `<button type="button" data-q="${esc(s)}">${icon(recent ? 'history' : 'search', 18)}<span>${esc(s)}</span></button>`).join('');
+  // Las búsquedas recientes llevan ✕ para borrar solo esa
+  sug.innerHTML = list.map((s) => `<div class="sug-row"><button type="button" data-q="${esc(s)}">${icon(recent ? 'history' : 'search', 18)}<span>${esc(s)}</span></button>${recent ? `<button type="button" class="sug-del" data-del="${esc(s)}" aria-label="Borrar ${esc(s)} de recientes">${icon('close', 16)}</button>` : ''}</div>`).join('');
   sug.classList.toggle('open', list.length > 0);
 }
 sug.addEventListener('mousedown', (e) => {
+  const del = e.target.closest('button[data-del]');
+  if (del) { e.preventDefault(); removeSearch(del.dataset.del); renderSug(store.searches.slice(0, 8), true); return; }
   const b = e.target.closest('button[data-q]');
   if (b) { e.preventDefault(); input.value = b.dataset.q; form.requestSubmit(); }
 });
@@ -476,13 +484,24 @@ const routes = {
     return infinite(body, { videos: interleave(lists.map((l) => l.videos)), more: lists[0].more });
   },
 
-  async search(v, { q }) {
+  async search(v, { q, f = {} }) {
     input.value = q;
     addSearch(q);
     v.appendChild(el(`<h1 class="page-title">Resultados para “${esc(q)}”</h1>`));
+    // Filtros: tipo, duración y fecha (los aplica YouTube, no se filtra después)
+    const opt = (val, label, cur) => `<option value="${val}" ${cur === val ? 'selected' : ''}>${label}</option>`;
+    const bar = el(`<div class="filters" role="group" aria-label="Filtros de búsqueda">
+      <select data-k="type" aria-label="Tipo" class="${f.type ? 'on' : ''}">${opt('', 'Tipo: todo', f.type)}${opt('video', 'Videos', f.type)}${opt('shorts', 'Shorts', f.type)}${opt('channel', 'Canales', f.type)}</select>
+      <select data-k="duration" aria-label="Duración" class="${f.duration ? 'on' : ''}">${opt('', 'Duración: cualquiera', f.duration)}${opt('short', 'Menos de 4 min', f.duration)}${opt('medium', '4 a 20 min', f.duration)}${opt('long', 'Más de 20 min', f.duration)}</select>
+      <select data-k="date" aria-label="Fecha" class="${f.date ? 'on' : ''}">${opt('', 'Fecha: cualquiera', f.date)}${opt('today', 'Hoy', f.date)}${opt('week', 'Esta semana', f.date)}${opt('month', 'Este mes', f.date)}${opt('year', 'Este año', f.date)}</select>
+      ${f.type || f.duration || f.date ? '<button class="pill clear-f">Quitar filtros</button>' : ''}
+    </div>`);
+    bar.querySelectorAll('select').forEach((s) => s.onchange = () => go('search', { q, f: { ...f, [s.dataset.k]: s.value || undefined } }, false));
+    bar.querySelector('.clear-f')?.addEventListener('click', () => go('search', { q }, false));
+    v.appendChild(bar);
     const body = el(`<div>${skeleton('grid')}</div>`);
     v.appendChild(body);
-    const p = await YT.searchAll(q);
+    const p = await YT.searchAll(q, f);
     body.innerHTML = '';
     if (p.channels.length) {
       const row = el('<div class="ch-results"></div>');
@@ -515,8 +534,9 @@ const routes = {
       ['Comida y recetas', 'recetas fáciles', 'food', '#C7502A', '#43160A'],
     ];
     const g = el('<div class="cats"></div>');
-    cats.forEach(([label, q, ic, a, b]) => {
-      const t = el(`<button class="cat" style="background:linear-gradient(135deg,${a},${b})">${icon(ic, 34)}<span>${esc(label)}</span></button>`);
+    cats.forEach(([label, q, ic, a]) => {
+      // Tarjeta neutra: el color de la categoría queda solo en el ícono (como en Android)
+      const t = el(`<button class="cat" style="--cat:${a}">${icon(ic, 34)}<span>${esc(label)}</span></button>`);
       t.onclick = () => (q.startsWith('#') ? go('home', { cat: q.slice(1) }) : go('search', { q }));
       g.appendChild(t);
     });
@@ -576,8 +596,8 @@ const routes = {
     info.innerHTML = `
       <h1 class="w-title">${esc(full.title)}</h1>
       <div class="w-bar">
-        <div class="w-channel card-bg">
-          <div class="avatar big" data-ch="${esc(full.channelId)}">${full.avatar ? `<img src="${esc(full.avatar)}">` : ''}</div>
+        <div class="w-channel">
+          <div class="avatar big" data-ch="${esc(full.channelId)}">${full.avatar ? `<img src="${esc(full.avatar)}" alt="">` : ''}</div>
           <div class="w-chname" data-ch="${esc(full.channelId)}"><b>${esc(full.channel)}</b><span>${esc(details.subs)}</span></div>
           <button class="btn-red sub"></button>
         </div>
@@ -587,8 +607,8 @@ const routes = {
           <button class="pill save">${icon('playlistAdd', 20)}<span>Agregar a lista</span></button>
         </div>
       </div>
-      <div class="desc card-bg"><b>${dot(details.views, details.published)}</b><div class="desc-text">${esc(details.description)}</div><button class="desc-more">más</button></div>
-      <div class="comments card-bg"><h3>Comentarios</h3><div class="c-list">${loading()}</div></div>`;
+      <div class="desc card-bg"><b>${dot(details.views, details.published)}</b><div class="desc-text">${esc(details.description)}</div><button class="desc-more" aria-expanded="false">...más</button></div>
+      <div class="comments"><h3>Comentarios</h3><div class="c-list">${loading()}</div></div>`;
     const $ = (s) => info.querySelector(s);
     info.querySelectorAll('[data-ch]').forEach((x) => x.onclick = () => full.channelId && go('channel', { id: full.channelId }));
     const subBtn = $('.sub');
@@ -597,13 +617,22 @@ const routes = {
     subBtn.onclick = () => { if (!full.channelId) return; const on = toggleSub({ id: full.channelId, name: full.channel, avatar: full.avatar }); paintSub(); toast(on ? 'Suscrito a ' + full.channel : 'Suscripción cancelada'); };
     const paintLike = () => { $('.like').classList.toggle('on', isLiked(video.id)); };
     paintLike();
-    $('.like').onclick = () => { const on = toggleLike(full); paintLike(); $('.dislike').classList.remove('on'); toast(on ? 'Agregado a Videos que me gustan' : 'Quitado de Videos que me gustan'); };
-    $('.dislike').onclick = (e) => { e.currentTarget.classList.toggle('on'); if (isLiked(video.id)) { toggleLike(full); paintLike(); } };
+    const paintDislike = () => { $('.dislike').classList.toggle('on', isDisliked(video.id)); };
+    paintDislike();
+    $('.like').onclick = () => {
+      const on = toggleLike(full); if (on) clearDislike(video.id); paintLike(); paintDislike();
+      toast(on ? 'Agregado a Videos que me gustan' : 'Quitado de Videos que me gustan', () => { toggleLike(full); paintLike(); });
+    };
+    $('.dislike').onclick = () => { toggleDislike(full); paintLike(); paintDislike(); };
     $('.share').onclick = () => { navigator.clipboard.writeText('https://youtu.be/' + video.id); toast('Enlace copiado'); };
     const paintSave = () => { const on = isLater(video.id); $('.save').innerHTML = `${icon(on ? 'playlistCheck' : 'playlistAdd', 20)}<span>${on ? 'En tu lista' : 'Agregar a lista'}</span>`; $('.save').classList.toggle('on', on); };
     paintSave();
-    $('.save').onclick = () => { const on = toggleLater(full); paintSave(); toast(on ? 'Agregado a Ver más tarde' : 'Quitado de Ver más tarde'); };
-    $('.desc-more').onclick = () => $('.desc').classList.toggle('open');
+    $('.save').onclick = () => { const on = toggleLater(full); paintSave(); toast(on ? 'Agregado a Ver más tarde' : 'Quitado de Ver más tarde', () => { toggleLater(full); paintSave(); }); };
+    $('.desc-more').onclick = (e) => {
+      const open = $('.desc').classList.toggle('open');
+      e.currentTarget.textContent = open ? 'Mostrar menos' : '...más';
+      e.currentTarget.setAttribute('aria-expanded', open);
+    };
 
     // Modo cine (pantalla completa): título, canal • duración • año, botones y "Siguiente"
     const mins = full.seconds ? (full.seconds >= 3600 ? `${Math.floor(full.seconds / 3600)}h ${Math.floor((full.seconds % 3600) / 60)}min` : `${Math.max(1, Math.round(full.seconds / 60))} min`) : '';
@@ -630,8 +659,10 @@ const routes = {
     paintAuto();
     const rel = v.querySelector('.related');
     details.related.forEach((r) => {
-      const row = el(`<div class="rel"><div class="thumb"><img loading="lazy" src="${esc(r.thumb)}">${r.duration ? `<span class="dur">${esc(r.duration)}</span>` : ''}</div><div class="txt"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.channel)}</div><div class="sub">${dot(r.views, r.published)}</div></div></div>`);
+      // Fila enfocable con Tab y abrible con Enter o Espacio (antes solo con el mouse)
+      const row = el(`<div class="rel" role="link" tabindex="0"><div class="thumb"><img loading="lazy" src="${esc(r.thumb)}">${r.duration ? `<span class="dur">${esc(r.duration)}</span>` : ''}</div><div class="txt"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.channel)}</div><div class="sub">${dot(r.views, r.published)}</div></div></div>`);
       row.onclick = () => go('watch', { v: r }, false);
+      row.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
       rel.appendChild(row);
     });
 

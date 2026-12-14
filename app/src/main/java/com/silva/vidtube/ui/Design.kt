@@ -260,7 +260,7 @@ fun HeroCard(video: VideoItem, onPlay: () -> Unit, onChannel: (String) -> Unit) 
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(VColors.Coral)
+                        .background(VColors.CoralFill)
                         .clickable(onClick = onPlay)
                         .heightIn(min = 40.dp)
                         .padding(start = 14.dp, end = 18.dp),

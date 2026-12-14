@@ -50,7 +50,8 @@ object VColors {
     val ChipSelected get() = Text
     val Text get() = if (light) Color(0xFF111319) else Color(0xFFF2F3F6)
     val Secondary get() = if (light) Color(0xFF4E5461) else Color(0xFFB0B5C0)
-    val Muted get() = if (light) Color(0xFF6B717D) else Color(0xFF8C929E)
+    // Claro: un poco más oscuro para pasar 4,5:1 también sobre los chips
+    val Muted get() = if (light) Color(0xFF646A76) else Color(0xFF8C929E)
     /** Divisores casi invisibles: separan sin dibujar cajas. */
     val Divider get() = if (light) Color(0xFFE3E5EA) else Color(0xFF22252D)
     /** Verde de estado (descargado, conectado, guardado). */
@@ -61,15 +62,24 @@ object VColors {
     /** Velo oscuro para leer texto sobre miniaturas. */
     val Scrim = Color(0xFF07080B)
 
-    val Coral = Color(0xFFFF405B)
+    /**
+     * Coral como texto, ícono o línea sobre el fondo. En modo claro va más oscuro:
+     * el coral brillante sobre blanco no se lee (3,2:1).
+     */
+    val Coral get() = if (light) Color(0xFFC8243F) else Color(0xFFFF405B)
     val Coral2 = Color(0xFFFF875E)
+    /**
+     * Coral para rellenos que llevan texto blanco encima (Suscribirse, EN VIVO, Reintentar,
+     * pestaña activa). El blanco sobre el coral brillante no llega a 4,5:1; sobre este, sí.
+     */
+    val CoralFill get() = if (light) Color(0xFFC8243F) else Color(0xFFD92E48)
     // Nombres anteriores (se usan en toda la app): ahora son el coral
-    val Red = Coral
+    val Red get() = Coral
     val RedDeep = Color(0xFFD92E48)
     val RedGlow = Color(0x40FF405B)
 
     /** Botón principal: coral con un toque del coral secundario (sutil). */
-    val RedGradient get() = Brush.linearGradient(listOf(Coral, Color(0xFFFF5A5C)))
+    val RedGradient get() = Brush.linearGradient(listOf(CoralFill, Color(0xFFE8394F)))
     val CoralGradient get() = RedGradient
 }
 
@@ -124,7 +134,7 @@ fun VidtubeTheme(content: @Composable () -> Unit) {
     }
 
     val scheme = if (light) lightColorScheme(
-        primary = VColors.Red,
+        primary = VColors.CoralFill,
         onPrimary = Color.White,
         secondary = VColors.Text,
         background = VColors.Background,
@@ -138,7 +148,7 @@ fun VidtubeTheme(content: @Composable () -> Unit) {
         surfaceContainerLow = VColors.Background,
         outline = VColors.Divider,
     ) else darkColorScheme(
-        primary = VColors.Red,
+        primary = VColors.CoralFill,
         onPrimary = Color.White,
         secondary = VColors.Text,
         background = VColors.Background,

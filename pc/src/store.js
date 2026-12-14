@@ -78,6 +78,21 @@ export const toggleLater = (v) => toggleIn('later', v);
 export const toggleLike = (v) => toggleIn('liked', v);
 export const isLater = (id) => idsOf('later').has(id);
 export const isLiked = (id) => idsOf('liked').has(id);
+// 👎 se guarda (solo el id) para que la marca siga al volver al video; marcarlo quita el 👍
+export const isDisliked = (id) => idsOf('disliked').has(id);
+export function toggleDislike(v) {
+  const list = read('disliked', []);
+  const has = idsOf('disliked').has(v.id);
+  write('disliked', has ? list.filter((x) => x.id !== v.id) : [{ id: v.id }, ...list].slice(0, 500));
+  if (!has && isLiked(v.id)) write('liked', read('liked', []).filter((x) => x.id !== v.id));
+  emit();
+  return !has;
+}
+export function clearDislike(id) {
+  if (!idsOf('disliked').has(id)) return;
+  write('disliked', read('disliked', []).filter((x) => x.id !== id));
+  emit();
+}
 
 export const isSub = (id) => !!id && idsOf('subs').has(id);
 export function toggleSub(c) {
@@ -92,6 +107,12 @@ export function addSearch(q) {
   q = q.trim();
   if (!q || !store.settings.saveHistory) return;
   write('searches', [q, ...store.searches.filter((s) => s.toLowerCase() !== q.toLowerCase())].slice(0, 30));
+}
+
+/** Borra una sola búsqueda reciente (botón ✕ de la lista). */
+export function removeSearch(q) {
+  write('searches', store.searches.filter((s) => s.toLowerCase() !== q.toLowerCase()));
+  emit();
 }
 
 export function setSettings(patch) {

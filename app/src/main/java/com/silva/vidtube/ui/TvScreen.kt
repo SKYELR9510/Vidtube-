@@ -367,7 +367,7 @@ private fun TvCard(c: PanelChannel, isLive: Boolean?, fav: Boolean, onFav: () ->
             if (isLive == true) {
                 Row(
                     Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(50))
-                        .background(VColors.Coral).padding(horizontal = 9.dp, vertical = 4.dp),
+                        .background(VColors.CoralFill).padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))

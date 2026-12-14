@@ -289,9 +289,14 @@ export async function category(id) {
   return r;
 }
 
-export async function searchAll(query) {
+/** opts: { type: 'video'|'channel'|'shorts', duration: 'short'|'medium'|'long', date: 'today'|'week'|'month'|'year' } */
+export async function searchAll(query, opts = {}) {
   await init();
-  const s = await yt.search(query);
+  const f = {};
+  if (opts.type) f.type = opts.type;
+  if (opts.duration) f.duration = opts.duration;
+  if (opts.date) f.upload_date = opts.date;
+  const s = await yt.search(query, f);
   const results = s.results || [];
   const channels = results.filter((r) => r.type === 'Channel').map((c) => ({
     id: c.id || c.author?.id,
