@@ -141,6 +141,8 @@ object NowPlaying {
         PlayerHolder.playerOrNull?.stop()
         sponsorJob?.cancel()
         _skipNotice.value = null
+        _mutedNotice.value = null
+        SilenceWatch.reset()
         val quality = Library.settings.value.quality
         _state.value = State(video = video, quality = quality)
         // La cola sigue si este era el siguiente; si elegiste otro, se rehace con lo nuevo
@@ -368,8 +370,28 @@ object NowPlaying {
 
     private var queueWatch: Job? = null
 
+    private val _mutedNotice = MutableStateFlow<String?>(null)
+    /** Video que tiene partes silenciadas por derechos (aviso con «Pasar al siguiente»). */
+    val mutedNotice: StateFlow<String?> = _mutedNotice.asStateFlow()
+
+    fun dismissMutedNotice() { _mutedNotice.value = null }
+
+    /** Silencio largo en medio de un mix o concierto: se marca y se avisa (no se salta solo). */
+    private fun onLongSilence() {
+        val video = _state.value?.video ?: return
+        val p = PlayerHolder.playerOrNull ?: return
+        val dur = p.duration
+        val pos = p.currentPosition
+        if (dur <= 0 || dur < 10 * 60_000L) return
+        if (pos < dur * 0.03 || pos > dur * 0.97) return // el silencio del arranque o del cierre es normal
+        if (!com.silva.vidtube.data.AudioCheck.isCandidate(video)) return
+        com.silva.vidtube.data.AudioCheck.markMuted(video.url)
+        _mutedNotice.value = video.url
+    }
+
     /** «A continuación» es siempre el primero de la cola. */
     private fun watchQueue() {
+        SilenceWatch.onLongSilence = { onLongSilence() }
         if (queueWatch?.isActive == true) return
         queueWatch = scope.launch {
             launch { com.silva.vidtube.data.AudioCheck.muted.collect { AutoQueue.dropMuted(it) } }

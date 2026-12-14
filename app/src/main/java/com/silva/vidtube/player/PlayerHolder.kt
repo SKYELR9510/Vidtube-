@@ -41,7 +41,21 @@ object PlayerHolder {
 
     fun player(context: Context): ExoPlayer {
         _player?.let { return it }
-        val p = ExoPlayer.Builder(context.applicationContext)
+        // El audio pasa por SilenceWatch (solo escucha): detecta partes silenciadas por derechos
+        val renderers = object : com.google.android.exoplayer2.DefaultRenderersFactory(context.applicationContext) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+                enableOffload: Boolean,
+            ): com.google.android.exoplayer2.audio.AudioSink =
+                com.google.android.exoplayer2.audio.DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(com.google.android.exoplayer2.audio.TeeAudioProcessor(SilenceWatch)))
+                    .build()
+        }
+        val p = ExoPlayer.Builder(context.applicationContext, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

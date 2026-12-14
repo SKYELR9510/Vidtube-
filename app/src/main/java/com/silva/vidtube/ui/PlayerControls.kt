@@ -444,6 +444,11 @@ fun PlayerControls(
           }
         }
 
+        // «Este video tiene partes silenciadas · Pasar al siguiente»
+        MutedNoticePill(
+            Modifier.align(Alignment.TopCenter).padding(top = if (fullscreen) 72.dp else 44.dp, start = 12.dp, end = 12.dp),
+            onNext = onNext,
+        )
         // «Patrocinio saltado · Deshacer» (SponsorBlock)
         SkipNoticePill(
             Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = if (fullscreen) 96.dp else 46.dp)
@@ -610,6 +615,31 @@ private fun SubsButton(on: Boolean, language: String?, onTouched: () -> Unit) {
 }
 
 /** Tarjeta "Siguiente:" con miniatura y brillo rojo. */
+@Composable
+private fun MutedNoticePill(modifier: Modifier, onNext: (() -> Unit)?) {
+    val muted by com.silva.vidtube.player.NowPlaying.mutedNotice.collectAsState()
+    if (muted == null) return
+    LaunchedEffect(muted) { delay(12_000); com.silva.vidtube.player.NowPlaying.dismissMutedNotice() }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xE6101218))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(16.dp))
+            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Este video tiene partes en silencio por derechos de autor. No lo volveremos a mostrar.",
+            color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false),
+        )
+        if (onNext != null) {
+            androidx.compose.material3.TextButton(onClick = { com.silva.vidtube.player.NowPlaying.dismissMutedNotice(); onNext() }) {
+                Text("Pasar al siguiente", color = VColors.Coral, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
 @Composable
 private fun SkipNoticePill(modifier: Modifier) {
     val notice by com.silva.vidtube.player.NowPlaying.skipNotice.collectAsState()

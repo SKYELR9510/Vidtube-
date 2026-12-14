@@ -29,17 +29,19 @@ import kotlin.math.abs
 object AudioCheck {
     private const val TAG = "VidtubeAudioCheck"
     /** Puntos que se escuchan, repartidos por todo el video. */
-    private const val POINTS = 12
+    private const val POINTS = 24
     /** Segundos que se escuchan en cada punto. */
-    private const val WINDOW_US = 3_000_000L
+    private const val WINDOW_US = 2_000_000L
     /** Por debajo de esto es silencio digital (lo que deja YouTube al silenciar). */
     private const val SILENT_PEAK = 0.004f
-    private const val MIN_DURATION_SEC = 15 * 60L
+    private const val MIN_DURATION_SEC = 10 * 60L
 
     private val words = Regex(
         "\\b(mix|mixes|megamix|remix(es)? (en )?vivo|enganchados?|concierto|concert|en vivo|live|show completo|" +
             "full (show|concert|album|set)|álbum completo|album completo|set|sesi[oó]n|dj set|non ?stop|grandes [eé]xitos|" +
-            "playlist|lo mejor de|[eé]xitos)\\b",
+            "playlist|lo mejor de|[eé]xitos|hits|top \\d+|dj|cumbia|cumbias|salsa|bachata|merengue|reggaet[oó]n|perreo|" +
+            "huaynos?|chicha|tropical|vallenato|baladas|rock|boleros?|rancheras?|cl[aá]sicos|canciones|m[uú]sica|music|karaoke|" +
+            "orquesta|agrupaci[oó]n|grupo|banda)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -65,6 +67,14 @@ object AudioCheck {
         !v.isLive && v.durationSec >= MIN_DURATION_SEC && words.containsMatchIn(v.title)
 
     fun isMuted(url: String): Boolean = url in _muted.value
+
+    /** Se detectó mientras sonaba: queda marcado para no volver a mostrarlo. */
+    fun markMuted(url: String) {
+        if (url in _muted.value) return
+        ok.remove(url)
+        _muted.value = _muted.value + url
+        prefs?.edit()?.putString(url, "muted")?.apply()
+    }
 
     /** Pide revisar estos videos (los que ya se revisaron se saltan). Uno a la vez, en segundo plano. */
     fun enqueue(videos: List<VideoItem>) {
