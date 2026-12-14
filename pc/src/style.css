@@ -83,6 +83,15 @@ img { display: block; }
 .suggest.open { display: block; }
 .suggest button { display: flex; gap: 14px; align-items: center; width: 100%; padding: 9px 18px; text-align: left; }
 .suggest button:hover { background: var(--chip); }
+.sug-row { display: flex; align-items: center; }
+.sug-row button[data-q] { flex: 1; min-width: 0; }
+.suggest .sug-del { width: auto; padding: 8px 14px; color: var(--muted2); }
+.suggest .sug-del:hover { color: var(--text); }
+/* Filtros de búsqueda: chips con menú; el activo va invertido como los chips del Inicio */
+.filters { display: flex; flex-wrap: wrap; gap: 10px; margin: -6px 0 18px; }
+.filters select { appearance: none; background: var(--chip) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%238C929E'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 8px center / 20px; color: var(--muted); border: 0; border-radius: 18px; height: 36px; padding: 0 34px 0 14px; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.filters select.on { background-color: var(--text); color: var(--bg); }
+.filters select option { background: var(--surface); color: var(--text); }
 .top-right { min-width: 42px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .update-pill .btn-red { display: flex; gap: 6px; align-items: center; padding: 8px 14px; font-size: 13px; }
 .prof { position: relative; }
@@ -110,7 +119,8 @@ img { display: block; }
 .btn-white { background: #fff; color: #000; font-weight: 700; padding: 12px 26px; border-radius: 26px; display: flex; gap: 6px; align-items: center; }
 .btn-glass { background: rgba(255, 255, 255, .2); border: 1px solid rgba(255, 255, 255, .3); color: #fff; padding: 12px 22px; border-radius: 26px; display: flex; gap: 8px; align-items: center; backdrop-filter: blur(10px); }
 .card-bg { background: var(--card); border-radius: 16px; }
-.chips { display: flex; gap: 10px; overflow-x: auto; padding: 6px 0 16px; scrollbar-width: none; }
+/* Los chips quedan pegados arriba al bajar por el Inicio */
+.chips { display: flex; gap: 10px; overflow-x: auto; padding: 6px 0 16px; scrollbar-width: none; position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 22px; background: var(--chip); border: 1px solid transparent; color: var(--muted); font-weight: 600; font-size: 14px; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
 .chip:hover { color: var(--text); }
@@ -183,7 +193,8 @@ img { display: block; }
 .sk-line.short { width: 55%; margin-top: 8px; }
 
 /* Tarjetas */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 28px 18px; }
+/* Máximo 5 columnas: en pantallas muy anchas las miniaturas crecen en vez de achicarse a 6-7 por fila */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(290px, calc((100% - 4 * 18px) / 5)), 1fr)); gap: 28px 18px; }
 .grid-short { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .card { cursor: pointer; min-width: 0; border-radius: var(--r); transition: transform .2s ease; outline: none; }
 .card:hover, .card:focus-visible { transform: translateY(-2px); }

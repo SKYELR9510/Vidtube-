@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.ui.Alignment
@@ -57,6 +58,9 @@ fun FeedList(
     skip: Int = 0,
     /** Inicio: «No me interesa», fila de Shorts y vista previa sin sonido. */
     home: HomeTools? = null,
+    /** Filtro en pantalla (Buscar: tipo, duración, fecha). filterKey cambia cuando cambia el filtro. */
+    filter: ((FeedEntry) -> Boolean)? = null,
+    filterKey: Any? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val columns = videoColumns()
@@ -75,11 +79,22 @@ fun FeedList(
     val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, home != null) {
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, home != null, filterKey) {
         val base = items.drop(skip)
-        if (home == null) base
+        val allowed = if (home == null) base
         else base.filter { e ->
             e !is FeedEntry.Video || e.key in justRemoved || com.silva.vidtube.data.HomePrefs.allowed(e.video, hidden, blocked)
+        }
+        if (filter != null) allowed.filter(filter) else allowed
+    }
+    // Con un filtro puesto pueden quedar pocos resultados: se piden más páginas solas (hasta 5)
+    if (filter != null) {
+        var autoPages by androidx.compose.runtime.remember(filterKey) { androidx.compose.runtime.mutableIntStateOf(0) }
+        LaunchedEffect(filterKey, items.size, paged.loading) {
+            if (shown.size < 8 && paged.canLoadMore && !paged.loading && autoPages < 5) {
+                autoPages++
+                paged.loadMore()
+            }
         }
     }
     if (home != null) {
@@ -208,6 +223,9 @@ fun FeedList(
                 ErrorView(paged.error ?: "", onRetry = { paged.refresh() })
             }
             paged.loaded && items.isEmpty() -> item("empty") { EmptyView(emptyTitle, emptySubtitle) }
+            filter != null && paged.loaded && shown.isEmpty() -> item("empty_filter") {
+                EmptyView("Nada con estos filtros", "Prueba con otro filtro o quítalos.")
+            }
         }
     }
 }

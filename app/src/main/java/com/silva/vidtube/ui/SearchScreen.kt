@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NorthWest
 import androidx.compose.material.icons.outlined.Search
@@ -69,6 +70,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.silva.vidtube.data.Library
+import com.silva.vidtube.data.FeedEntry
+import androidx.compose.foundation.layout.heightIn
 import com.silva.vidtube.data.Repository
 import com.silva.vidtube.data.VideoItem
 import kotlinx.coroutines.Job
@@ -154,7 +157,7 @@ fun SearchScreen(
     onMovie: (Long, Boolean) -> Unit = { _, _ -> },
     onSettings: () -> Unit = {},
     onTv: () -> Unit = {},
-    /** Explorar (pestaña): solo categorías, sin buscador. Si es false, es la búsqueda que abre el Inicio. */
+    /** Explorar (pestaña): categorías y buscador abajo. Si es false, es la búsqueda que abre el Inicio. */
     explore: Boolean = false,
     vm: SearchViewModel = viewModel(),
     moviesVm: MoviesViewModel = viewModel(),
@@ -202,6 +205,11 @@ fun SearchScreen(
         }
         Box(Modifier.weight(1f)) {
         val results = vm.results
+        // Filtros de resultados (se reinician con cada búsqueda)
+        var typeF by remember(vm.submitted) { mutableStateOf(SearchFilter.TYPES[0]) }
+        var lengthF by remember(vm.submitted) { mutableStateOf(SearchFilter.LENGTHS[0]) }
+        var dateF by remember(vm.submitted) { mutableStateOf(SearchFilter.DATES[0]) }
+        val filtering = typeF != SearchFilter.TYPES[0] || lengthF != SearchFilter.LENGTHS[0] || dateF != SearchFilter.DATES[0]
         if (vm.submitted != null && results != null) {
             val listState = remember(results) { androidx.compose.foundation.lazy.LazyListState() }
             KeepListAtTop(listState, moviesVm.rows.size + vm.movies.size + (if (vm.movieCategory || vm.seriesCategory) 1 else 0))
@@ -212,7 +220,25 @@ fun SearchScreen(
                 onChannel = onChannel,
                 emptyTitle = "Sin resultados",
                 emptySubtitle = "Prueba con otras palabras.",
+                filter = if (filtering) ({ e: FeedEntry -> SearchFilter.matches(e, typeF, lengthF, dateF) }) else null,
+                filterKey = Triple(typeF, lengthF, dateF),
                 header = {
+                    if (!vm.movieCategory && !vm.seriesCategory) item("filters") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            item { FilterDropChip("Tipo", SearchFilter.TYPES, typeF) { typeF = it } }
+                            item { FilterDropChip("Duración", SearchFilter.LENGTHS, lengthF) { lengthF = it } }
+                            item { FilterDropChip("Fecha", SearchFilter.DATES, dateF) { dateF = it } }
+                            if (filtering) item {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    typeF = SearchFilter.TYPES[0]; lengthF = SearchFilter.LENGTHS[0]; dateF = SearchFilter.DATES[0]
+                                }) { Text("Quitar filtros", color = VColors.Secondary, style = VType.Body) }
+                            }
+                        }
+                    }
                     if (vm.movieCategory || vm.seriesCategory) movieRows(moviesVm, onMovie, onSettings, tv = vm.seriesCategory)
                     val ms = vm.movies
                     if (ms.isNotEmpty()) {
@@ -281,16 +307,20 @@ fun SearchScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { vm.onTextChange("$s ") }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Outlined.NorthWest, "Completar", tint = VColors.Text, modifier = Modifier.size(20.dp))
+                        IconButton(onClick = { vm.onTextChange("$s ") }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Outlined.NorthWest, "Completar con «$s»", tint = VColors.Secondary, modifier = Modifier.size(20.dp))
+                        }
+                        // Borrar solo esta búsqueda reciente
+                        if (isRecent) IconButton(onClick = { Library.removeSearch(s) }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Filled.Close, "Borrar «$s» de recientes", tint = VColors.Secondary, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
             }
         }
         }
-        // El buscador vive en el Inicio; Explorar queda solo con categorías
-        if (!explore) Row(
+        // Buscador abajo también en Explorar: desde aquí se puede buscar sin volver al Inicio
+        Row(
             Modifier
                 .fillMaxWidth()
                 .imePadding()
@@ -391,5 +421,88 @@ private fun CategoryTile(cat: SearchCategory, modifier: Modifier, onClick: () ->
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             maxLines = 2,
         )
+    }
+}
+
+/** Filtros de la búsqueda: se aplican sobre los resultados que llegan (y piden más si quedan pocos). */
+internal object SearchFilter {
+    val TYPES = listOf("Todo", "Videos", "Shorts", "Canales")
+    val LENGTHS = listOf("Cualquiera", "Menos de 4 min", "4 a 20 min", "Más de 20 min")
+    val DATES = listOf("Cualquiera", "Hoy", "Esta semana", "Este mes", "Este año")
+
+    fun matches(e: FeedEntry, type: String, length: String, date: String): Boolean {
+        if (e is FeedEntry.Channel) return type == "Todo" || type == "Canales"
+        if (e !is FeedEntry.Video) return type == "Todo" && length == LENGTHS[0] && date == DATES[0]
+        val v = e.video
+        when (type) {
+            "Canales" -> return false
+            "Videos" -> if (v.isShort) return false
+            "Shorts" -> if (!v.isShort) return false
+        }
+        val sec = v.durationSec
+        val okLength = when (length) {
+            "Menos de 4 min" -> sec in 1 until 240
+            "4 a 20 min" -> sec in 240..1200
+            "Más de 20 min" -> sec > 1200
+            else -> true
+        }
+        if (!okLength) return false
+        val maxDays = when (date) {
+            "Hoy" -> 1L
+            "Esta semana" -> 7L
+            "Este mes" -> 31L
+            "Este año" -> 366L
+            else -> return true
+        }
+        // Sin fecha conocida no se puede asegurar: queda fuera
+        val age = v.ageDays ?: return false
+        return age <= maxDays
+    }
+}
+
+/** Chip con menú: muestra el valor elegido y se marca invertido cuando no es el predeterminado. */
+@Composable
+private fun FilterDropChip(label: String, options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val active = selected != options.first()
+    Box {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (active) VColors.ChipSelected else VColors.Chip)
+                .clickable(onClickLabel = "Filtrar por $label") { open = true }
+                .heightIn(min = 36.dp)
+                .padding(start = 14.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (active) selected else label,
+                color = if (active) VColors.Background else VColors.Secondary,
+                style = VType.Body,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            )
+            Icon(
+                androidx.compose.material.icons.Icons.Filled.ArrowDropDown, null,
+                tint = if (active) VColors.Background else VColors.Muted,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = VColors.Surface,
+        ) {
+            options.forEach { o ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = {
+                        Text(
+                            o, color = VColors.Text, style = VType.Body,
+                            fontWeight = if (o == selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null,
+                        )
+                    },
+                    onClick = { onSelect(o); open = false },
+                )
+            }
+        }
     }
 }

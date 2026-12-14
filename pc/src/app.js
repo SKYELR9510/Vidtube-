@@ -165,10 +165,13 @@ input.addEventListener('input', () => {
 input.addEventListener('focus', () => { if (!input.value.trim()) renderSug(store.searches.slice(0, 8), true); });
 input.addEventListener('blur', () => setTimeout(() => sug.classList.remove('open'), 150));
 function renderSug(list, recent) {
-  sug.innerHTML = list.map((s) => `<button type="button" data-q="${esc(s)}">${icon(recent ? 'history' : 'search', 18)}<span>${esc(s)}</span></button>`).join('');
+  // Las búsquedas recientes llevan ✕ para borrar solo esa
+  sug.innerHTML = list.map((s) => `<div class="sug-row"><button type="button" data-q="${esc(s)}">${icon(recent ? 'history' : 'search', 18)}<span>${esc(s)}</span></button>${recent ? `<button type="button" class="sug-del" data-del="${esc(s)}" aria-label="Borrar ${esc(s)} de recientes">${icon('close', 16)}</button>` : ''}</div>`).join('');
   sug.classList.toggle('open', list.length > 0);
 }
 sug.addEventListener('mousedown', (e) => {
+  const del = e.target.closest('button[data-del]');
+  if (del) { e.preventDefault(); removeSearch(del.dataset.del); renderSug(store.searches.slice(0, 8), true); return; }
   const b = e.target.closest('button[data-q]');
   if (b) { e.preventDefault(); input.value = b.dataset.q; form.requestSubmit(); }
 });
@@ -481,13 +484,24 @@ const routes = {
     return infinite(body, { videos: interleave(lists.map((l) => l.videos)), more: lists[0].more });
   },
 
-  async search(v, { q }) {
+  async search(v, { q, f = {} }) {
     input.value = q;
     addSearch(q);
     v.appendChild(el(`<h1 class="page-title">Resultados para “${esc(q)}”</h1>`));
+    // Filtros: tipo, duración y fecha (los aplica YouTube, no se filtra después)
+    const opt = (val, label, cur) => `<option value="${val}" ${cur === val ? 'selected' : ''}>${label}</option>`;
+    const bar = el(`<div class="filters" role="group" aria-label="Filtros de búsqueda">
+      <select data-k="type" aria-label="Tipo" class="${f.type ? 'on' : ''}">${opt('', 'Tipo: todo', f.type)}${opt('video', 'Videos', f.type)}${opt('shorts', 'Shorts', f.type)}${opt('channel', 'Canales', f.type)}</select>
+      <select data-k="duration" aria-label="Duración" class="${f.duration ? 'on' : ''}">${opt('', 'Duración: cualquiera', f.duration)}${opt('short', 'Menos de 4 min', f.duration)}${opt('medium', '4 a 20 min', f.duration)}${opt('long', 'Más de 20 min', f.duration)}</select>
+      <select data-k="date" aria-label="Fecha" class="${f.date ? 'on' : ''}">${opt('', 'Fecha: cualquiera', f.date)}${opt('today', 'Hoy', f.date)}${opt('week', 'Esta semana', f.date)}${opt('month', 'Este mes', f.date)}${opt('year', 'Este año', f.date)}</select>
+      ${f.type || f.duration || f.date ? '<button class="pill clear-f">Quitar filtros</button>' : ''}
+    </div>`);
+    bar.querySelectorAll('select').forEach((s) => s.onchange = () => go('search', { q, f: { ...f, [s.dataset.k]: s.value || undefined } }, false));
+    bar.querySelector('.clear-f')?.addEventListener('click', () => go('search', { q }, false));
+    v.appendChild(bar);
     const body = el(`<div>${skeleton('grid')}</div>`);
     v.appendChild(body);
-    const p = await YT.searchAll(q);
+    const p = await YT.searchAll(q, f);
     body.innerHTML = '';
     if (p.channels.length) {
       const row = el('<div class="ch-results"></div>');
