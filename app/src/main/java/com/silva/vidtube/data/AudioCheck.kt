@@ -93,6 +93,9 @@ object AudioCheck {
                 val next = synchronized(pending) { pending.firstOrNull()?.also { pending.remove(it) } }
                 if (next == null) { wake.receive(); continue }
                 if (next in ok || next in _muted.value) continue
+                // No se toca el video que está sonando (dos lecturas a la vez del mismo enlace
+                // pueden hacer que YouTube lo corte); lo revisa SilenceWatch mientras suena
+                if (com.silva.vidtube.player.NowPlaying.state.value?.video?.url == next) continue
                 val verdict = runCatching { hasSilence(next) }.onFailure { Log.w(TAG, "No se pudo revisar", it) }.getOrNull()
                 when (verdict) {
                     true -> {

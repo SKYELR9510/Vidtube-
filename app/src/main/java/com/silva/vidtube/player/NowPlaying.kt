@@ -8,6 +8,7 @@ import com.silva.vidtube.data.Repository
 import com.silva.vidtube.data.VideoItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -143,6 +144,8 @@ object NowPlaying {
         _skipNotice.value = null
         _mutedNotice.value = null
         SilenceWatch.reset()
+        ytRecoveries = 0
+        recoverJob?.cancel()
         val quality = Library.settings.value.quality
         _state.value = State(video = video, quality = quality)
         // La cola sigue si este era el siguiente; si elegiste otro, se rehace con lo nuevo
@@ -248,7 +251,10 @@ object NowPlaying {
             // Enlace propio o del panel que falla: se pasa solo al de respaldo
             override fun onPlayerError(error: com.google.android.exoplayer2.PlaybackException) {
                 val s = _state.value ?: return
-                if (com.silva.vidtube.data.UserLinks.isYoutube(s.video.url)) return
+                if (com.silva.vidtube.data.UserLinks.isYoutube(s.video.url)) {
+                    recoverYoutube(context, s, error)
+                    return
+                }
                 val code = PlayerHolder.httpStatusOf(error)
                 val current = directCurrent
                 // 1º: el servidor rechazó la petición (403, 401…): se reintenta presentándose como
@@ -303,6 +309,59 @@ object NowPlaying {
     }
 
     private var stallJob: Job? = null
+
+    /** Intentos de recuperación del video actual (se reinicia al abrir otro). */
+    private var ytRecoveries = 0
+    private var recoverJob: Job? = null
+
+    /**
+     * YouTube cortó la descarga a mitad del video (403, 410, 5xx…; sus enlaces caducan o se
+     * invalidan). En vez de rendirse, sigue desde el mismo segundo:
+     * 1º enlaces nuevos · 2º y 3º otros formatos de carga · 4º la vía de TV.
+     */
+    private fun recoverYoutube(context: Context, s: State, error: com.google.android.exoplayer2.PlaybackException) {
+        if (s.info == null || recoverJob?.isActive == true) return
+        val code = PlayerHolder.httpStatusOf(error)
+        val io = error.errorCode in 2000..2999 // errores de red / HTTP
+        if (!io) return
+        if (ytRecoveries > 3) return // ya se probó todo: queda el aviso con «Toca para reintentar»
+        val at = PlayerHolder.playerOrNull?.currentPosition ?: 0L
+        val url = s.video.url
+        Log.w("Vidtube", "YouTube cortó la descarga (HTTP $code, ${error.errorCodeName}); recupero desde el paso ${ytRecoveries + 1}")
+        recoverJob = scope.launch {
+            while (ytRecoveries <= 3) {
+                val step = ytRecoveries++
+                val ok = runCatching {
+                    when (step) {
+                        0 -> {
+                            val fresh = Repository.stream(url, fresh = true)
+                            if (_state.value?.video?.url != url) return@launch
+                            PlayerHolder.play(context, fresh, s.quality, at)
+                            _state.value = _state.value?.copy(info = fresh)
+                            true
+                        }
+                        1, 2 -> {
+                            val fresh = Repository.stream(url, fresh = true)
+                            if (_state.value?.video?.url != url) return@launch
+                            _state.value = _state.value?.copy(info = fresh)
+                            // retryWithFallback sigue en la posición actual del reproductor
+                            PlayerHolder.playerOrNull?.seekTo(at)
+                            PlayerHolder.retryWithFallback(context, fresh, s.quality)
+                        }
+                        else -> {
+                            val tv = withContext(Dispatchers.IO) { com.silva.vidtube.data.KidsFallback.load(url) }
+                            if (_state.value?.video?.url != url) return@launch
+                            PlayerHolder.play(context, tv, s.quality, at)
+                            _state.value = _state.value?.copy(info = tv)
+                            true
+                        }
+                    }
+                }.onFailure { Log.w("Vidtube", "Recuperación (paso ${step + 1}) falló", it) }.getOrDefault(false)
+                if (ok) return@launch
+                if (_state.value?.video?.url != url) return@launch
+            }
+        }
+    }
 
     /**
      * Si el video se queda "cargando" sin avanzar, probamos otra forma de cargarlo;
