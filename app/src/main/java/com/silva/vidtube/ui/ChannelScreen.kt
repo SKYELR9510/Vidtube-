@@ -157,7 +157,7 @@ private fun ShortTile(v: VideoItem, modifier: Modifier, onClick: () -> Unit) {
             )
         )
         Text(
-            v.title, color = androidx.compose.ui.graphics.Color.White, fontSize = 12.sp,
+            v.title, color = androidx.compose.ui.graphics.Color.White, style = VType.Meta,
             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
         )
@@ -188,7 +188,7 @@ private fun ChannelHeader(d: ChannelDetails, tab: Int, onTab: (Int) -> Unit) {
         Text(
             d.channel.name,
             color = VColors.Text,
-            fontSize = 24.sp,
+            style = VType.Display,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -196,12 +196,12 @@ private fun ChannelHeader(d: ChannelDetails, tab: Int, onTab: (Int) -> Unit) {
             modifier = Modifier.padding(horizontal = 24.dp),
         )
         val subs = subscribersText(d.channel.subscribers)
-        if (subs.isNotEmpty()) Text(subs, color = VColors.Secondary, fontSize = 14.sp)
+        if (subs.isNotEmpty()) Text(subs, color = VColors.Secondary, style = VType.Body)
         if (d.description.isNotBlank()) {
             Text(
                 d.description,
                 color = VColors.Secondary,
-                fontSize = 13.sp,
+                style = VType.Meta,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 maxLines = if (expanded) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
@@ -225,7 +225,7 @@ private fun ChannelHeader(d: ChannelDetails, tab: Int, onTab: (Int) -> Unit) {
                     label,
                     // Pestaña activa invertida, igual que los chips del Inicio
                     color = if (sel) VColors.Background else VColors.Text,
-                    fontSize = 14.sp,
+                    style = VType.Body,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))

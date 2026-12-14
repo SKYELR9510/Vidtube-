@@ -261,7 +261,7 @@ fun VideoScreen(
                             val likes = info?.likeCount ?: -1
                             if (likes >= 0) {
                                 Spacer(Modifier.width(10.dp))
-                                Text(compactNumber(likes + if (liked) 1 else 0), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(compactNumber(likes + if (liked) 1 else 0), color = Color.White, style = VType.Headline, fontWeight = FontWeight.Medium)
                             }
                         }
                         Box(Modifier.width(1.dp).height(24.dp).background(Color(0x55FFFFFF)))
@@ -418,7 +418,7 @@ private fun RelatedPane(info: StreamInfo, onChannel: (String) -> Unit, modifier:
         item("t") {
             Text(
                 "A continuación",
-                color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 8.dp),
             )
         }
@@ -436,9 +436,9 @@ private fun ErrorOverlay(message: String, onRetry: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(message, color = Color.White, fontSize = 13.sp)
+            Text(message, color = Color.White, style = VType.Meta)
             Spacer(Modifier.height(8.dp))
-            Text("Toca para reintentar", color = VColors.Secondary, fontSize = 12.sp)
+            Text("Toca para reintentar", color = VColors.Secondary, style = VType.Meta)
         }
     }
 }
@@ -495,9 +495,8 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 Text(
                     video.title,
                     color = VColors.Text,
-                    fontSize = 18.sp,
+                    style = VType.Title,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 24.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -505,7 +504,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 Text(
                     joinDot(viewsText(video.views), video.uploaded) + "  ...más",
                     color = VColors.Secondary,
-                    fontSize = 12.sp,
+                    style = VType.Meta,
                 )
             }
         }
@@ -532,13 +531,13 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                         Text(
                             channel.name,
                             color = VColors.Text,
-                            fontSize = 15.sp,
+                            style = VType.Headline,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         val subs = compactSubs(channel.subscribers)
-                        if (subs.isNotEmpty()) Text(subs, color = VColors.Secondary, fontSize = 12.sp)
+                        if (subs.isNotEmpty()) Text(subs, color = VColors.Secondary, style = VType.Meta)
                     }
                 }
                 if (channel.url.isNotEmpty()) SubscribeButton(channel)
@@ -578,7 +577,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     compactNumber(info.likeCount + if (liked) 1 else 0),
-                                    color = VColors.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                    color = VColors.Text, style = VType.Meta, fontWeight = FontWeight.Medium,
                                 )
                             }
                         }
@@ -635,7 +634,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Reproducción automática", color = VColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Reproducción automática", color = VColors.Text, style = VType.Body, fontWeight = FontWeight.Medium)
                     val next = upNext
                     Text(
                         when {
@@ -644,7 +643,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                             else -> "No hay un video siguiente para este"
                         },
                         color = VColors.Secondary,
-                        fontSize = 12.sp,
+                        style = VType.Meta,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -709,7 +708,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                 Text(
                     "Descargar",
                     color = VColors.Text,
-                    fontSize = 16.sp,
+                    style = VType.Headline,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
@@ -717,7 +716,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                     Text(
                         "Este video no tiene formatos descargables.",
                         color = VColors.Secondary,
-                        fontSize = 14.sp,
+                        style = VType.Body,
                         modifier = Modifier.padding(20.dp),
                     )
                 }
@@ -741,8 +740,8 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
                         )
                         Spacer(Modifier.width(16.dp))
                         Column {
-                            Text(opt.label, color = VColors.Text, fontSize = 15.sp)
-                            Text(opt.detail, color = VColors.Secondary, fontSize = 12.sp)
+                            Text(opt.label, color = VColors.Text, style = VType.Body)
+                            Text(opt.detail, color = VColors.Secondary, style = VType.Meta)
                         }
                     }
                 }
@@ -769,12 +768,12 @@ private fun QueueSection(onChannel: (String) -> Unit) {
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Tu cola", color = VColors.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Se llena sola con lo que estás viendo · ${queue.size} videos", color = VColors.Secondary, fontSize = 12.sp)
+                Text("Tu cola", color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.Bold)
+                Text("Se llena sola con lo que estás viendo · ${queue.size} videos", color = VColors.Secondary, style = VType.Meta)
             }
             if (queue.any { !it.mine }) {
                 TextButton(onClick = { com.silva.vidtube.player.AutoQueue.clearAuto() }) {
-                    Text("Rehacer", color = VColors.Secondary, fontSize = 13.sp)
+                    Text("Rehacer", color = VColors.Secondary, style = VType.Meta)
                 }
             }
         }
@@ -794,17 +793,17 @@ private fun QueueSection(onChannel: (String) -> Unit) {
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                     )
                     if (i == 0) Text(
-                        "Sigue", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        "Sigue", color = Color.White, style = VType.Label, fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(6.dp))
                             .background(VColors.CoralFill).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(e.video.title, color = VColors.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(e.video.title, color = VColors.Text, style = VType.Meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         (if (e.mine) "Agregado por ti · " else "") + e.video.channelName,
-                        color = VColors.Secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = VColors.Secondary, style = VType.Meta, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(onClick = { com.silva.vidtube.player.AutoQueue.remove(e.video.url) }) {
@@ -814,7 +813,7 @@ private fun QueueSection(onChannel: (String) -> Unit) {
         }
         if (queue.size > 3) {
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 6.dp)) {
-                Text(if (expanded) "Ver menos" else "Ver toda la cola (${queue.size})", color = VColors.Text, fontSize = 13.sp)
+                Text(if (expanded) "Ver menos" else "Ver toda la cola (${queue.size})", color = VColors.Text, style = VType.Meta)
             }
         }
     }
@@ -834,7 +833,7 @@ private fun QualitySheet(state: NowPlaying.State) {
             val skipSilence by com.silva.vidtube.data.PlaybackPrefs.skipSilence.collectAsState()
             Text(
                 "Velocidad",
-                color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
             Row(
@@ -846,7 +845,7 @@ private fun QualitySheet(state: NowPlaying.State) {
                     Text(
                         com.silva.vidtube.data.PlaybackPrefs.label(sp),
                         color = if (on) VColors.Background else VColors.Text,
-                        fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        style = VType.Body, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                         modifier = Modifier.clip(RoundedCornerShape(50))
                             .background(if (on) VColors.Text else VColors.Chip)
                             .clickable { NowPlaying.setSpeed(sp) }
@@ -857,7 +856,7 @@ private fun QualitySheet(state: NowPlaying.State) {
             Text(
                 if (state.video.channelName.isNotBlank()) "Se recuerda para ${state.video.channelName}: la próxima vez sus videos empiezan a esta velocidad."
                 else "Se recuerda para este canal.",
-                color = VColors.Secondary, fontSize = 12.sp,
+                color = VColors.Secondary, style = VType.Meta,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
             Row(
@@ -866,8 +865,8 @@ private fun QualitySheet(state: NowPlaying.State) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Saltar silencios", color = VColors.Text, fontSize = 15.sp)
-                    Text("Acelera las pausas largas (ideal para clases y podcasts)", color = VColors.Secondary, fontSize = 12.sp)
+                    Text("Saltar silencios", color = VColors.Text, style = VType.Body)
+                    Text("Acelera las pausas largas (ideal para clases y podcasts)", color = VColors.Secondary, style = VType.Meta)
                 }
                 Switch(
                     checked = skipSilence, onCheckedChange = { NowPlaying.setSkipSilence(it) },
@@ -877,7 +876,7 @@ private fun QualitySheet(state: NowPlaying.State) {
             if (state.qualities.isNotEmpty()) Text(
                 "Calidad del video",
                 color = VColors.Text,
-                fontSize = 16.sp,
+                style = VType.Headline,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
             )
@@ -894,7 +893,7 @@ private fun QualitySheet(state: NowPlaying.State) {
                     Text(
                         "${q}p" + if (q == state.quality) "  ✓" else "",
                         color = if (q == state.quality) VColors.Red else VColors.Text,
-                        fontSize = 15.sp,
+                        style = VType.Body,
                     )
                 }
             }
@@ -916,26 +915,26 @@ private fun CommentsTeaser(comments: List<Comment>?, count: Int, onClick: () -> 
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Comentarios", color = VColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Comentarios", color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.SemiBold)
             if (count > 0) {
                 Spacer(Modifier.width(8.dp))
-                Text(compactNumber(count.toLong()), color = VColors.Secondary, fontSize = 13.sp)
+                Text(compactNumber(count.toLong()), color = VColors.Secondary, style = VType.Meta)
             }
         }
         Spacer(Modifier.height(8.dp))
         when {
-            comments == null -> Text("Cargando…", color = VColors.Secondary, fontSize = 13.sp)
+            comments == null -> Text("Cargando…", color = VColors.Secondary, style = VType.Meta)
             comments.isEmpty() -> Text(
                 if (count == -1) "Los comentarios están desactivados." else "No hay comentarios.",
                 color = VColors.Secondary,
-                fontSize = 13.sp,
+                style = VType.Meta,
             )
             else -> {
                 val c = comments.first()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(c.avatar, c.author, 24.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(c.text, color = VColors.Text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(c.text, color = VColors.Text, style = VType.Meta, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -949,7 +948,7 @@ private fun CommentsList(comments: List<Comment>, count: Int) {
         Text(
             if (count > 0) "Comentarios · ${compactNumber(count.toLong())}" else "Comentarios",
             color = VColors.Text,
-            fontSize = 16.sp,
+            style = VType.Headline,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -963,21 +962,21 @@ private fun CommentsList(comments: List<Comment>, count: Int) {
                         if (c.pinned) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.PushPin, null, tint = VColors.Secondary, modifier = Modifier.size(12.dp))
-                                Text(" Fijado", color = VColors.Secondary, fontSize = 11.sp)
+                                Text(" Fijado", color = VColors.Secondary, style = VType.Label)
                             }
                         }
-                        Text(joinDot(c.author, c.date), color = VColors.Secondary, fontSize = 12.sp)
+                        Text(joinDot(c.author, c.date), color = VColors.Secondary, style = VType.Meta)
                         Spacer(Modifier.height(2.dp))
-                        Text(c.text, color = VColors.Text, fontSize = 14.sp, lineHeight = 19.sp)
+                        Text(c.text, color = VColors.Text, style = VType.Body)
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ThumbUp, null, tint = VColors.Secondary, modifier = Modifier.size(14.dp))
-                            Text(" ${c.likes}", color = VColors.Secondary, fontSize = 12.sp)
+                            Text(" ${c.likes}", color = VColors.Secondary, style = VType.Meta)
                             if (c.replies > 0) {
                                 Text(
                                     "   ${c.replies} respuestas",
                                     color = VColors.Coral2,
-                                    fontSize = 12.sp,
+                                    style = VType.Meta,
                                 )
                             }
                         }
@@ -1009,9 +1008,9 @@ private fun DescriptionSheet(video: VideoItem, info: StreamInfo) {
             .padding(horizontal = 16.dp)
             .navigationBarsPadding()
     ) {
-        Text("Descripción", color = VColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("Descripción", color = VColors.Text, style = VType.Title, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        Text(video.title, color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(video.title, color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             if (info.likeCount >= 0) Stat(compactNumber(info.likeCount), "Me gusta")
@@ -1022,8 +1021,7 @@ private fun DescriptionSheet(video: VideoItem, info: StreamInfo) {
         Text(
             text,
             color = VColors.Text,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            style = VType.Body,
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .background(VColors.Chip)
@@ -1037,8 +1035,8 @@ private fun DescriptionSheet(video: VideoItem, info: StreamInfo) {
 @Composable
 private fun Stat(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = VColors.Secondary, fontSize = 12.sp)
+        Text(value, color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.Bold)
+        Text(label, color = VColors.Secondary, style = VType.Meta)
     }
 }
 
@@ -1080,14 +1078,14 @@ fun MiniPlayer(state: NowPlaying.State) {
                 Text(
                     state.video.title.ifBlank { "Cargando…" },
                     color = VColors.Text,
-                    fontSize = 13.sp,
+                    style = VType.Meta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     state.video.channelName,
                     color = VColors.Secondary,
-                    fontSize = 12.sp,
+                    style = VType.Meta,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1150,7 +1148,7 @@ private fun ChaptersRow(chapters: List<com.silva.vidtube.player.Chapter>, fallba
     val currentStart = com.silva.vidtube.player.Chapters.at(chapters, pos)?.startMs
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)) {
         Text(
-            "Capítulos", color = VColors.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            "Capítulos", color = VColors.Text, style = VType.Headline, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         )
         LazyRow(
@@ -1175,7 +1173,7 @@ private fun ChaptersRow(chapters: List<com.silva.vidtube.player.Chapter>, fallba
                     Text(
                         "${chapterClock(ch.startMs)} · ${ch.title}",
                         color = if (active) VColors.Text else VColors.Secondary,
-                        fontSize = 12.sp,
+                        style = VType.Meta,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
@@ -1196,18 +1194,18 @@ private fun chapterClock(ms: Long): String {
 @Composable
 private fun DirectLinkDetails(video: VideoItem) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(video.title, color = VColors.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+        Text(video.title, color = VColors.Text, style = VType.Title, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         if (video.isLive) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(VColors.Coral))
                 Spacer(Modifier.width(6.dp))
-                Text("EN VIVO", color = VColors.Coral, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("EN VIVO", color = VColors.Coral, style = VType.Meta, fontWeight = FontWeight.Bold)
             }
         } else if (video.channelName.isNotBlank() && video.channelName != video.title &&
             !Regex("^[a-z0-9.-]+\\.[a-z]{2,}$", RegexOption.IGNORE_CASE).matches(video.channelName)
         ) {
-            Text(video.channelName, color = VColors.Secondary, fontSize = 13.sp)
+            Text(video.channelName, color = VColors.Secondary, style = VType.Meta)
         }
     }
 }

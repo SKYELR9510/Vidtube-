@@ -515,8 +515,9 @@ const routes = {
       ['Comida y recetas', 'recetas fáciles', 'food', '#C7502A', '#43160A'],
     ];
     const g = el('<div class="cats"></div>');
-    cats.forEach(([label, q, ic, a, b]) => {
-      const t = el(`<button class="cat" style="background:linear-gradient(135deg,${a},${b})">${icon(ic, 34)}<span>${esc(label)}</span></button>`);
+    cats.forEach(([label, q, ic, a]) => {
+      // Tarjeta neutra: el color de la categoría queda solo en el ícono (como en Android)
+      const t = el(`<button class="cat" style="--cat:${a}">${icon(ic, 34)}<span>${esc(label)}</span></button>`);
       t.onclick = () => (q.startsWith('#') ? go('home', { cat: q.slice(1) }) : go('search', { q }));
       g.appendChild(t);
     });

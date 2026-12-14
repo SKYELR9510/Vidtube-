@@ -118,8 +118,8 @@ fun LazyListScope.movieRows(
                 Icon(Icons.Outlined.Movie, null, tint = VColors.Coral, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (tv) "Activa los pósters y fichas de series" else "Activa los pósters y fichas de películas", color = VColors.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Pega tu clave gratuita de TMDB en Configuración.", color = VColors.Secondary, fontSize = 12.sp)
+                    Text(if (tv) "Activa los pósters y fichas de series" else "Activa los pósters y fichas de películas", color = VColors.Text, fontWeight = FontWeight.SemiBold, style = VType.Headline)
+                    Text("Pega tu clave gratuita de TMDB en Configuración.", color = VColors.Secondary, style = VType.Meta)
                 }
             }
         }
@@ -130,7 +130,7 @@ fun LazyListScope.movieRows(
         item("tmdb_error") {
             Text(
                 "$err Toca para revisar la clave.",
-                color = VColors.Secondary, fontSize = 13.sp,
+                color = VColors.Secondary, style = VType.Meta,
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onSettings).padding(16.dp),
             )
         }
@@ -187,10 +187,10 @@ fun PosterCard(m: TmdbMovie, width: androidx.compose.ui.unit.Dp = 116.dp, onClic
             if (m.rating > 0) RatingBadge(m.rating, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Text(
-            m.title, color = VColors.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            m.title, color = VColors.Text, style = VType.Meta, fontWeight = FontWeight.SemiBold,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
         )
-        m.year?.let { Text(it.toString(), color = VColors.Secondary, fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp)) }
+        m.year?.let { Text(it.toString(), color = VColors.Secondary, style = VType.Label, modifier = Modifier.padding(start = 2.dp)) }
     }
 }
 
@@ -202,7 +202,7 @@ private fun RatingBadge(rating: Double, modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC94D), modifier = Modifier.size(11.dp))
         Spacer(Modifier.width(3.dp))
-        Text(String.format(java.util.Locale.US, "%.1f", rating), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(String.format(java.util.Locale.US, "%.1f", rating), color = Color.White, style = VType.Label, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -317,13 +317,13 @@ fun MovieScreen(
                     item("overview") {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             if (d.tagline.isNotBlank()) {
-                                Text(d.tagline, color = VColors.Coral2, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(d.tagline, color = VColors.Coral2, style = VType.Body, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                             }
-                            Text(d.movie.overview, color = VColors.Secondary, fontSize = 14.sp, lineHeight = 20.sp)
+                            Text(d.movie.overview, color = VColors.Secondary, style = VType.Body)
                             d.director?.let {
                                 Spacer(Modifier.height(8.dp))
-                                Text((if (tv) "Creada por: " else "Dirección: ") + it, color = VColors.Text, fontSize = 13.sp)
+                                Text((if (tv) "Creada por: " else "Dirección: ") + it, color = VColors.Text, style = VType.Meta)
                             }
                         }
                     }
@@ -338,7 +338,7 @@ fun MovieScreen(
                                         model = p.photo, contentDescription = null, contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(64.dp).clip(CircleShape).background(VColors.Card),
                                     )
-                                    Text(p.name, color = VColors.Text, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    Text(p.name, color = VColors.Text, style = VType.Label, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(top = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                                     if (p.character.isNotBlank()) Text(p.character, color = VColors.Muted, fontSize = 10.sp, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -366,13 +366,13 @@ fun MovieScreen(
                     val episodes = f.orEmpty() + others
                     when {
                         f == null -> item("full_loading") {
-                            Text("Buscando capítulos de la temporada $season…", color = VColors.Secondary, fontSize = 13.sp,
+                            Text("Buscando capítulos de la temporada $season…", color = VColors.Secondary, style = VType.Meta,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         }
                         episodes.isEmpty() -> item("full_none") {
                             Text(
                                 "No encontramos capítulos completos en español de la temporada $season.",
-                                color = VColors.Secondary, fontSize = 13.sp,
+                                color = VColors.Secondary, style = VType.Meta,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             )
                         }
@@ -392,7 +392,7 @@ fun MovieScreen(
                 item("credit") {
                     Text(
                         "Datos e imágenes de películas y series: TMDB. Esta app usa la API de TMDB pero no está avalada ni certificada por TMDB.",
-                        color = VColors.Muted, fontSize = 11.sp,
+                        color = VColors.Muted, style = VType.Label,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp).navigationBarsPadding(),
                     )
                 }
@@ -432,9 +432,9 @@ private fun MovieHero(d: TmdbDetail) {
         )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).heightIn(min = 60.dp)) {
-            Text(m.title, color = VColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+            Text(m.title, color = VColors.Text, style = VType.Title, fontWeight = FontWeight.Bold)
             if (m.originalTitle.isNotBlank() && Tmdb.norm(m.originalTitle) != Tmdb.norm(m.title)) {
-                Text(m.originalTitle, color = VColors.Muted, fontSize = 12.sp)
+                Text(m.originalTitle, color = VColors.Muted, style = VType.Meta)
             }
             Spacer(Modifier.height(6.dp))
             val meta = listOfNotNull(
@@ -443,7 +443,7 @@ private fun MovieHero(d: TmdbDetail) {
                 else d.runtimeMin.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" },
                 d.genres.take(2).joinToString(", ").ifBlank { null },
             ).joinToString(" · ")
-            Text(meta, color = VColors.Secondary, fontSize = 13.sp)
+            Text(meta, color = VColors.Secondary, style = VType.Meta)
             if (m.rating > 0) {
                 Spacer(Modifier.height(6.dp))
                 RatingBadge(m.rating)
@@ -476,7 +476,7 @@ private fun PillButton(
         val fg = if (primary && enabled) Color.White else if (enabled) VColors.Text else VColors.Muted
         Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(6.dp))
-        Text(text, color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = fg, style = VType.Body, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -529,7 +529,7 @@ private fun WhereToWatch(w: com.silva.vidtube.data.TmdbWatch, title: String) {
         ).filter { it.second.isNotEmpty() }
         for ((label, list) in groups) {
             Text(
-                label, color = VColors.Secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                label, color = VColors.Secondary, style = VType.Meta, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 6.dp),
             )
             LazyRow(
@@ -559,7 +559,7 @@ private fun WhereToWatch(w: com.silva.vidtube.data.TmdbWatch, title: String) {
         }
         Text(
             "Disponibilidad en Perú según JustWatch (vía TMDB). Al tocar una plataforma se abre su app o su página.",
-            color = VColors.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
+            color = VColors.Muted, style = VType.Label, modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
 }
@@ -609,8 +609,8 @@ private fun MyLinks(
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(l.name, color = VColors.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Toca para ver", color = VColors.Secondary, fontSize = 12.sp, maxLines = 1)
+                    Text(l.name, color = VColors.Text, style = VType.Body, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Toca para ver", color = VColors.Secondary, style = VType.Meta, maxLines = 1)
                 }
                 if (!l.fromPanel && !managed) {
                     androidx.compose.material3.IconButton(onClick = { onRemove(l) }) {
@@ -627,7 +627,7 @@ private fun MyLinks(
         ) {
             Icon(Icons.Outlined.Add, null, tint = VColors.Text, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Agregar enlace", color = VColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("Agregar enlace", color = VColors.Text, style = VType.Body, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -645,7 +645,7 @@ private fun AddLinkDialog(onDismiss: () -> Unit, onSave: (url: String, name: Str
                 Text(
                     "Pega un enlace de YouTube, Google Drive, Dropbox, un archivo de video (.mp4, .m3u8…) " +
                         "o una página con reproductor (Vidtube busca su video y lo reproduce aquí). Se guarda solo en este celular.",
-                    color = VColors.Secondary, fontSize = 13.sp,
+                    color = VColors.Secondary, style = VType.Meta,
                 )
                 Spacer(Modifier.height(10.dp))
                 androidx.compose.material3.OutlinedTextField(
@@ -659,7 +659,7 @@ private fun AddLinkDialog(onDismiss: () -> Unit, onSave: (url: String, name: Str
                     label = { Text("Nombre (opcional)") }, placeholder = { Text("Ej.: Versión latino") },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                error?.let { Text(it, color = VColors.Coral, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp)) }
+                error?.let { Text(it, color = VColors.Coral, style = VType.Meta, modifier = Modifier.padding(top = 6.dp)) }
             }
         },
         confirmButton = {

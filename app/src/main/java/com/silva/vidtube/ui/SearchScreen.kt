@@ -276,7 +276,7 @@ fun SearchScreen(
                         Text(
                             s,
                             color = VColors.Text,
-                            fontSize = 15.sp,
+                            style = VType.Body,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -312,7 +312,7 @@ fun SearchScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Search, null, tint = VColors.Secondary, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text("Buscar videos, canales, música…", color = VColors.Secondary, fontSize = 15.sp)
+                        Text("Buscar videos, canales, música…", color = VColors.Secondary, style = VType.Body)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -387,9 +387,8 @@ private fun CategoryTile(cat: SearchCategory, modifier: Modifier, onClick: () ->
         Text(
             cat.label,
             color = VColors.Text,
-            fontSize = 13.sp,
+            style = VType.Meta,
             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            lineHeight = 15.sp,
             maxLines = 2,
         )
     }
