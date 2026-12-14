@@ -195,7 +195,7 @@ fun LiveBadge(modifier: Modifier = Modifier) {
     Row(
         modifier
             .clip(RoundedCornerShape(5.dp))
-            .background(VColors.Coral)
+            .background(VColors.CoralFill)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -474,7 +474,7 @@ fun SubscribeButton(channel: ChannelItem, modifier: Modifier = Modifier) {
     Button(
         onClick = { Library.toggleSubscription(channel) },
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (subscribed) VColors.Raise else VColors.Coral,
+            containerColor = if (subscribed) VColors.Raise else VColors.CoralFill,
             contentColor = if (subscribed) VColors.Text else Color.White,
         ),
         contentPadding = PaddingValues(horizontal = VSpace.md),
@@ -551,7 +551,7 @@ fun ErrorView(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modi
             Spacer(Modifier.height(VSpace.lg))
             Button(
                 onClick = onRetry,
-                colors = ButtonDefaults.buttonColors(containerColor = VColors.Coral, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = VColors.CoralFill, contentColor = Color.White),
                 contentPadding = PaddingValues(horizontal = VSpace.lg),
                 modifier = Modifier.heightIn(min = 44.dp),
             ) {

@@ -796,7 +796,7 @@ private fun QueueSection(onChannel: (String) -> Unit) {
                     if (i == 0) Text(
                         "Sigue", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.align(Alignment.TopStart).padding(4.dp).clip(RoundedCornerShape(6.dp))
-                            .background(VColors.Red).padding(horizontal = 6.dp, vertical = 2.dp),
+                            .background(VColors.CoralFill).padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
                 Spacer(Modifier.width(10.dp))

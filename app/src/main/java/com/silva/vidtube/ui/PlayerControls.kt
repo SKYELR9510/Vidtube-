@@ -412,7 +412,7 @@ fun PlayerControls(
                         if (qualityLabel != null) {
                             Text(
                                 qualityLabel, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(VColors.Red)
+                                modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(VColors.CoralFill)
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                             Spacer(Modifier.width(8.dp))

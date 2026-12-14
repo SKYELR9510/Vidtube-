@@ -182,20 +182,8 @@ private fun ChannelHeader(d: ChannelDetails, tab: Int, onTab: (Int) -> Unit) {
             )
         }
         Spacer(Modifier.height(if (d.banner != null) 14.dp else 8.dp))
-        // Foto con aro coral (sin brillo)
-        Box(
-            Modifier
-                .size(108.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(VColors.Coral)
-                .padding(3.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(VColors.Background)
-                .padding(3.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Avatar(d.channel.avatar, d.channel.name, 96.dp)
-        }
+        // Foto sin aro: el coral queda para Suscribirse, que es la acción de esta pantalla
+        Avatar(d.channel.avatar, d.channel.name, 96.dp)
         Spacer(Modifier.height(10.dp))
         Text(
             d.channel.name,
@@ -235,12 +223,13 @@ private fun ChannelHeader(d: ChannelDetails, tab: Int, onTab: (Int) -> Unit) {
                 val sel = tab == i
                 Text(
                     label,
-                    color = if (sel) androidx.compose.ui.graphics.Color.White else VColors.Text,
+                    // Pestaña activa invertida, igual que los chips del Inicio
+                    color = if (sel) VColors.Background else VColors.Text,
                     fontSize = 14.sp,
                     fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .then(if (sel) Modifier.background(VColors.Coral) else Modifier.background(VColors.Chip))
+                        .then(if (sel) Modifier.background(VColors.ChipSelected) else Modifier.background(VColors.Chip))
                         .clickable { onTab(i) }
                         .padding(horizontal = 18.dp, vertical = 8.dp),
                 )
