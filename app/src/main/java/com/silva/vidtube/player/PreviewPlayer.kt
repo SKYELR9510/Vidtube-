@@ -26,21 +26,14 @@ import kotlinx.coroutines.launch
  */
 object PreviewPlayer {
     private const val TAG = "VidtubePreview"
-    /** Espera con el video quieto antes de empezar (evita cargar mientras pasas rápido). */
-    private const val DWELL_MS = 1_500L
     /** Cuánto dura como máximo la vista previa. */
     private const val MAX_MS = 45_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var player: ExoPlayer? = null
     private var job: Job? = null
-    private var wanted: String? = null
+    @Volatile private var wanted: String? = null
     private var surface: TextureView? = null
-    /**
-     * Una sola consulta a la vez: la lectura de un video no se puede cortar a medias, así que
-     * si pidiéramos una por cada parada al desplazarte se acumularían y la app se pondría lenta.
-     */
-    @Volatile private var loading = false
 
     private val _target = MutableStateFlow<String?>(null)
     /** Video que se está preparando: su tarjeta pone la superficie de video (invisible hasta tener imagen). */
@@ -62,6 +55,43 @@ object PreviewPlayer {
         return true
     }
 
+    /** Videos que están por llegar al centro: se preparan de uno en uno mientras deslizas. */
+    @Volatile private var upcoming: List<String> = emptyList()
+    private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private var worker: Job? = null
+    private var appContext: Context? = null
+    /** Videos que no se pudieron leer: no se reintentan en bucle. */
+    private val failed = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * Un solo trabajador lee los videos, uno a la vez (la lectura no se puede cortar a medias:
+     * varias en paralelo ponían lenta la app). Primero el del centro, luego los que vienen.
+     */
+    private fun ensureWorker(context: Context) {
+        appContext = context.applicationContext
+        if (worker?.isActive == true) return
+        worker = scope.launch {
+            while (true) {
+                val ctx = appContext
+                val next = if (ctx == null || !allowed(ctx)) null
+                else (listOfNotNull(wanted) + upcoming).firstOrNull { it !in failed && Repository.cachedStream(it) == null }
+                if (next == null) { wake.receive(); continue }
+                runCatching { Repository.warm(next) }
+                if (Repository.cachedStream(next) == null) failed += next
+                // Si era el que está en el centro, empieza ya
+                if (next == wanted && ctx != null) play(ctx, next)
+            }
+        }
+    }
+
+    /** Lista de los próximos videos a preparar (el del centro y los siguientes). */
+    fun prefetch(context: Context, urls: List<String>) {
+        if (urls == upcoming) return
+        upcoming = urls
+        ensureWorker(context)
+        wake.trySend(Unit)
+    }
+
     /** Pide la vista previa de [url] (o ninguna con null). */
     fun request(context: Context, url: String?) {
         if (url == wanted) return
@@ -69,24 +99,17 @@ object PreviewPlayer {
         job?.cancel()
         stopPlayback()
         if (url == null || !allowed(context)) return
+        ensureWorker(context)
+        // Ya preparado: empieza al instante. Si no, el trabajador lo prepara primero y lo inicia.
+        if (Repository.cachedStream(url) != null) play(context, url) else wake.trySend(Unit)
+    }
+
+    private fun play(context: Context, url: String) {
+        val info = Repository.cachedStream(url) ?: return
+        if (wanted != url || _target.value == url) return
         val app = context.applicationContext
+        job?.cancel()
         job = scope.launch {
-            delay(DWELL_MS)
-            if (loading || wanted != url) return@launch
-            loading = true
-            val info = try {
-                runCatching { Repository.stream(url) }.getOrNull()
-            } finally {
-                loading = false
-            }
-            if (info == null) return@launch
-            if (wanted != url) {
-                // Mientras se leía, el usuario siguió bajando: probamos con el video de ahora
-                val now = wanted
-                wanted = null
-                request(app, now)
-                return@launch
-            }
             _target.value = url
             val source = runCatching { PlayerHolder.previewSource(info) }.getOrNull() ?: return@launch
             val p = player ?: ExoPlayer.Builder(app).build().also { created ->

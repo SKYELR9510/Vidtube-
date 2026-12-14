@@ -374,6 +374,12 @@ object Repository {
     }
     private const val STREAM_TTL_MS = 20 * 60_000L
 
+    /** Información ya leída y vigente de un video (sin pedir nada a la red). */
+    fun cachedStream(url: String): StreamInfo? {
+        val hit = synchronized(streamCache) { streamCache[url] } ?: return null
+        return if (System.currentTimeMillis() - hit.first < STREAM_TTL_MS) hit.second else null
+    }
+
     /** Olvida la información guardada de un video (por ejemplo, si falló al reproducir). */
     fun forget(url: String) = synchronized(streamCache) { streamCache.remove(url) }
 

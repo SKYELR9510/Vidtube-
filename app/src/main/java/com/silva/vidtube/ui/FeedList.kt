@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
@@ -83,23 +84,28 @@ fun FeedList(
     val shortsAt = if (columns <= 1) 5 else 2
     val previews = home != null && columns <= 1
 
-    // Vista previa: el video que queda quieto en el centro de la lista
+    // Vista previa: el video que pasa por el centro se reproduce sin sonido, también mientras
+    // deslizas (no hace falta detenerse). Los que vienen detrás se preparan de uno en uno.
     if (previews) {
         LaunchedEffect(state, shown) {
             androidx.compose.runtime.snapshotFlow {
-                if (state.isScrollInProgress) null
-                else {
-                    val info = state.layoutInfo
-                    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
-                    info.visibleItemsInfo
-                        .filter { (it.key as? String)?.startsWith("v:") == true }
-                        .minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) }
-                        ?.takeIf { it.offset < center && it.offset + it.size > center - it.size / 3 }
-                        ?.key as? String
-                }
-            }.collect { key ->
-                // Mientras la lista carga no se hace vista previa (primero lo que estás esperando)
-                val url = key?.removePrefix("v:")?.takeIf { "v:$it" !in justRemoved && !paged.loading }
+                val info = state.layoutInfo
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                val videos = info.visibleItemsInfo.filter { (it.key as? String)?.startsWith("v:") == true }
+                val mid = videos.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - center) }
+                    ?.takeIf { it.offset < center && it.offset + it.size > center - it.size / 3 }
+                val midKey = mid?.key as? String
+                // Los siguientes: el del centro y los que están por llegar
+                val ahead = videos.filter { mid == null || it.index >= mid.index }.map { it.key as String }.take(3)
+                midKey to ahead
+            }.collectLatest { (key, ahead) ->
+                val ok = { k: String -> k !in justRemoved }
+                // Lista inicial cargando: primero lo que estás esperando
+                if (paged.loading && paged.items.isEmpty()) return@collectLatest
+                com.silva.vidtube.player.PreviewPlayer.prefetch(context, ahead.filter(ok).map { it.removePrefix("v:") })
+                // Pausa corta: si pasas volando por encima de un video no se intenta reproducir
+                kotlinx.coroutines.delay(250)
+                val url = key?.takeIf(ok)?.removePrefix("v:")
                 com.silva.vidtube.player.PreviewPlayer.request(context, url)
             }
         }
