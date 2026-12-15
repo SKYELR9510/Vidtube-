@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 await build({
   entryPoints: ['src/app.js'],
   bundle: true,
+  loader: { '.txt': 'text' },
   format: 'iife',
   platform: 'browser',
   target: ['chrome120'],

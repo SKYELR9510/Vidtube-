@@ -2,6 +2,7 @@
 import { Innertube, Platform, UniversalCache } from 'youtubei.js/web';
 import { getChallenge, BotGuardClient } from 'bgutils-js/botguard';
 import { WebPoMinter } from 'bgutils-js/webpo';
+import { decipherAll } from './ejs.js';
 
 // Descifrado de firmas: YouTube.js nos pasa el código del reproductor y lo ejecutamos aquí
 Platform.shim.eval = async (data, env) => {
@@ -502,6 +503,8 @@ async function visionOsStreaming(id) {
     is_drc: !!f.isDrc, approx_duration_ms: f.approxDurationMs,
     audio_track: f.audioTrack ? { id: f.audioTrack.id, audio_is_default: !!f.audioTrack.audioIsDefault } : undefined,
     url: f.url,
+    signature_cipher: f.signatureCipher,
+    cipher: f.cipher,
     decipher: async () => (player ? player.decipher(f.url, f.signatureCipher, f.cipher) : f.url),
   });
   return {
@@ -519,6 +522,34 @@ async function visionOsStreaming(id) {
 
 const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+let playerIdCache = null;
+/** Id del reproductor de YouTube (aunque youtubei.js no lo haya podido cargar). */
+async function playerId() {
+  if (yt.session.player?.player_id) return yt.session.player.player_id;
+  if (playerIdCache) return playerIdCache;
+  const r = await fetch('https://www.youtube.com/iframe_api');
+  const m = /player\\?\/([0-9a-zA-Z_-]+)\\?\//.exec(await r.text());
+  if (!m) throw new Error('sin id del reproductor');
+  playerIdCache = m[1];
+  return playerIdCache;
+}
+
+/**
+ * Direcciones listas para reproducir: primero con el solucionador de yt-dlp (entiende el
+ * reproductor nuevo de YouTube); si falla, con el de youtubei.js.
+ */
+async function decipherFormats(list) {
+  try {
+    const id = await playerId();
+    const urls = await decipherAll(id, list.map((f) => ({ url: f.url, cipher: f.signature_cipher || f.cipher })));
+    log('descifrado con yt-dlp (reproductor ' + id + ')');
+    return new Map(list.map((f, i) => [f, urls[i]]));
+  } catch (e) {
+    log('solucionador yt-dlp falló, uso youtubei.js:', e.message);
+    return new Map();
+  }
+}
+
 async function buildDash(sd, seconds, pot) {
   const player = yt.session.player;
   const fmts = (sd.adaptive_formats || []).filter((f) => f.init_range && f.index_range && f.mime_type);
@@ -527,9 +558,10 @@ async function buildDash(sd, seconds, pot) {
   const def = audio.filter((f) => !f.audio_track || f.audio_track.audio_is_default);
   if (def.length) audio = def;
   if (!video.length || !audio.length) return null;
+  const ready = await decipherFormats([...video, ...audio]);
   let nChecked = false;
   const url = async (f) => {
-    let u = await f.decipher(player);
+    let u = ready.get(f) || await f.decipher(player);
     if (!nChecked) {
       nChecked = true;
       // Revisión: el parámetro "n" debe cambiar al descifrar; si no cambia, YouTube corta el video
@@ -575,12 +607,12 @@ async function buildDash(sd, seconds, pot) {
  * Busca una forma de reproducir el video probando varios "clientes" de YouTube
  * (como hace la app de Android). Devuelve la fuente para el reproductor.
  */
-let preferred = Math.min(4, Number(localStorage.getItem('vt_client6') || 0) || 0);
+let preferred = Math.min(4, Number(localStorage.getItem('vt_client7') || 0) || 0);
 /** El cliente que reprodujo bien queda primero para los siguientes videos. */
 export function rememberClient(index) {
   if (index == null || index === preferred) return;
   preferred = index;
-  try { localStorage.setItem('vt_client6', String(index)); } catch {}
+  try { localStorage.setItem('vt_client7', String(index)); } catch {}
   log('cliente preferido ahora', index);
 }
 
@@ -638,7 +670,7 @@ export async function playable(id, seconds, attempt = 0) {
       if (dash) { log('reproduciendo con', entry); return { src: dash, captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry }; }
       if (sd.hls_manifest_url) return { src: sd.hls_manifest_url, captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry };
       const muxed = (sd.formats || [])[0];
-      if (muxed) return { src: await muxed.decipher(yt.session.player), client, progressive: true, captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry };
+      if (muxed) return { src: (await decipherFormats([muxed])).get(muxed) || await muxed.decipher(yt.session.player), client, progressive: true, captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry };
       errors.push(`${client}: sin formatos`);
     } catch (e) {
       errors.push(`${client}: ${e.message}`);

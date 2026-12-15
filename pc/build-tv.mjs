@@ -8,6 +8,7 @@ mkdirSync(out, { recursive: true });
 await build({
   entryPoints: ['../tv/src/app.js'],
   bundle: true,
+  loader: { '.txt': 'text' },
   format: 'iife',
   platform: 'browser',
   // TV Samsung 2020 = Chrome 69 por dentro
