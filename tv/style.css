@@ -1,7 +1,7 @@
 /* Vidtube TV — 1920×1080, control remoto */
 /* Mismo sistema que Android y PC: interfaz neutra, coral solo para lo importante.
    En la TV el foco del control remoto es blanco y grande: se ve desde el sillón. */
-:root { --bg: #0C0D11; --card: #16181E; --chip: #1E2128; --text: #F2F3F6; --muted: #B0B5C0; --muted2: #8C929E; --red: #FF405B; --red-soft: rgba(255,64,91,.16); --grad: var(--red); }
+:root { --bg: #0C0D11; --card: #16181E; --chip: #1E2128; --text: #F2F3F6; --muted: #B0B5C0; --muted2: #8C929E; --red: #FF405B; --red-fill: #D92E48; --red-soft: rgba(255,64,91,.16); --grad: var(--red); }
 .dur, .sub, .w-time, .count { font-variant-numeric: tabular-nums; }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); font-family: "Samsung One", "SamsungOne", Roboto, sans-serif; }
@@ -46,7 +46,7 @@ img { display: block; }
 .hero-dots i.on { width: 40px; background: #fff; }
 .hero-shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg, rgba(8,9,11,.95), rgba(8,9,11,.55) 42%, transparent 75%), linear-gradient(0deg, rgba(8,9,11,.85), transparent 55%); }
 .kicker { display: inline-block; font-size: 26px; font-weight: 600; color: #D4D8E0; margin-bottom: 14px; }
-.live-badge { display: inline-flex; align-items: center; background: var(--red); color: #fff; font-size: 22px; font-weight: 800; letter-spacing: 2px; padding: 6px 16px; border-radius: 10px; margin-bottom: 16px; }
+.live-badge { display: inline-flex; align-items: center; background: var(--red-fill); color: #fff; font-size: 22px; font-weight: 800; letter-spacing: 2px; padding: 6px 16px; border-radius: 10px; margin-bottom: 16px; }
 .live-badge i, .dur.live i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #fff; margin-right: 10px; }
 .dur.live i { width: 8px; height: 8px; margin-right: 8px; }
 .hero-info { position: absolute; left: 60px; bottom: 54px; width: 900px; }
@@ -56,7 +56,7 @@ img { display: block; }
 .btn-white, .btn-glass, .btn-red { display: flex; align-items: center; height: 76px; padding: 0 40px; border-radius: 38px; font-size: 28px; font-weight: 700; transition: transform .15s; }
 .btn-white { background: #fff; color: #000; }
 .btn-glass { background: rgba(255,255,255,.18); border: 2px solid rgba(255,255,255,.3); }
-.btn-red { background: var(--red); color: #fff; }
+.btn-red { background: var(--red-fill); color: #fff; }
 .btn-red.subbed { background: var(--chip); }
 
 .row { margin-bottom: 30px; }
@@ -84,7 +84,7 @@ img { display: block; }
 .card.focus .thumb { transform: scale(1.06); box-shadow: 0 0 0 5px #fff, 0 20px 40px rgba(0,0,0,.5); }
 .card.focus .title { color: #fff; }
 .dur { position: absolute; right: 12px; bottom: 14px; display: flex; align-items: center; background: rgba(8,9,11,.85); color: #fff; font-size: 20px; font-weight: 700; padding: 4px 10px; border-radius: 8px; }
-.dur.live { background: var(--red); }
+.dur.live { background: var(--red-fill); }
 .grid { display: flex; flex-wrap: wrap; }
 .grid .card { width: 400px; }
 
@@ -92,9 +92,13 @@ img { display: block; }
 .chips { display: flex; flex-wrap: wrap; }
 .chip { display: flex; align-items: center; height: 64px; padding: 0 28px; border-radius: 32px; background: var(--card); border: 1px solid rgba(191,195,202,.12); color: #BFC3CA; font-size: 26px; font-weight: 600; transition: transform .15s; }
 .chip.focus { color: #fff; }
+/* Filtro activo: invertido, igual que la selección en Android y PC */
+.chip.on { background: var(--text); color: var(--bg); border-color: transparent; }
+.chip-quiet { background: none; color: var(--muted2); }
+.filters { margin-bottom: 24px; }
 .cats { display: grid; grid-template-columns: repeat(3, 1fr); }
-.cat { height: 160px; border-radius: 26px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; font-size: 30px; font-weight: 800; transition: transform .15s; }
-.cat .ic { align-self: flex-end; }
+.cat { height: 160px; border-radius: 26px; padding: 24px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; background: var(--card); border: 1px solid rgba(191,195,202,.12); font-size: 30px; font-weight: 800; transition: transform .15s; }
+.cat .ic { align-self: flex-end; color: var(--cat); filter: brightness(1.6) saturate(1.2); }
 .search-top { margin: 10px 0 30px; }
 .search-box { display: flex; align-items: center; height: 88px; padding: 0 34px; border-radius: 44px; background: var(--chip); width: 1100px; }
 .search-box input { flex: 1; background: none; border: 0; outline: none; color: var(--text); font-size: 34px; }
@@ -126,7 +130,7 @@ img { display: block; }
 .w-top { display: flex; align-items: center; padding: 50px 80px 0; }
 .w-logo { height: 56px; }
 .w-grow { flex: 1; }
-.w-badge { background: var(--red); font-weight: 800; font-size: 26px; padding: 4px 14px; border-radius: 8px; }
+.w-badge { background: var(--red-fill); font-weight: 800; font-size: 26px; padding: 4px 14px; border-radius: 8px; }
 .w-badge:empty { display: none; }
 .w-title { padding: 20px 80px 0; }
 .w-title h1 { font-size: 54px; margin: 0; max-width: 1500px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -2,7 +2,7 @@
 import 'core-js/stable';
 import * as YT from '../../pc/src/yt.js';
 import { icon } from '../../pc/src/icons.js';
-import { store, onChange, addHistory, toggleLater, toggleLike, isLater, isLiked, isSub, toggleSub, addSearch, setSettings, interests, savePosition, position } from '../../pc/src/store.js';
+import { store, onChange, addHistory, toggleLater, toggleLike, isLater, isLiked, isSub, toggleSub, addSearch, removeSearch, setSettings, interests, savePosition, position } from '../../pc/src/store.js';
 import shaka from 'shaka-player/dist/shaka-player.compiled.js';
 
 const VERSION = '__VERSION__';
@@ -286,7 +286,7 @@ const routes = {
     view.appendChild(p.videos.length ? grid(p.videos) : el('<div class="empty"><h2>No hay videos ahora</h2></div>'));
   },
 
-  async search({ q }) {
+  async search({ q, f = {} }) {
     view.innerHTML = `
       <div class="search-top">
         <div class="search-box">${icon('search', 36)}<input class="f" type="text" placeholder="Buscar en Vidtube" value="${esc(q || '')}"></div>
@@ -299,16 +299,70 @@ const routes = {
     });
     if (q) {
       addSearch(q);
-      body.innerHTML = loading();
-      const p = await YT.searchAll(q);
-      body.innerHTML = `<h2 class="page-sub">Resultados para “${esc(q)}”</h2>`;
-      body.appendChild(grid(p.videos));
+      // Filtros para el control remoto: cada chip pasa a la siguiente opción con OK
+      // y los resultados se recargan aquí mismo, sin perder el foco.
+      const FILTERS = [
+        ['type', 'Tipo', [['', 'Todo'], ['video', 'Videos'], ['shorts', 'Shorts'], ['channel', 'Canales']]],
+        ['duration', 'Duración', [['', 'Cualquiera'], ['short', 'Menos de 4 min'], ['medium', '4 a 20 min'], ['long', 'Más de 20 min']]],
+        ['date', 'Fecha', [['', 'Cualquiera'], ['today', 'Hoy'], ['week', 'Esta semana'], ['month', 'Este mes'], ['year', 'Este año']]],
+      ];
+      const filt = { ...f };
+      body.innerHTML = `<h2 class="page-sub">Resultados para “${esc(q)}”</h2><div class="chips filters"></div><div class="results"></div>`;
+      const bar = body.querySelector('.filters');
+      const results = body.querySelector('.results');
+      let runId = 0;
+      const run = async () => {
+        const my = ++runId;
+        if (current && current.name === 'search') current.params = { q, f: { ...filt } };
+        results.innerHTML = loading();
+        let p;
+        try { p = await YT.searchAll(q, filt); } catch (e) { p = null; }
+        if (my !== runId) return;
+        results.innerHTML = '';
+        if (!p) {
+          const box = el('<div class="empty"><h2>No se pudo buscar</h2><p>Revisa la conexión e inténtalo otra vez.</p><button class="f btn-red">Reintentar</button></div>');
+          box.querySelector('button').onclick = () => run();
+          results.appendChild(box);
+          return;
+        }
+        const filtered = Object.keys(filt).length > 0;
+        results.appendChild(p.videos.length ? grid(p.videos) : el(filtered
+          ? '<div class="empty"><h2>Nada con estos filtros</h2><p>Prueba con otro filtro o quítalos.</p></div>'
+          : '<div class="empty"><h2>Sin resultados</h2><p>Prueba con otras palabras.</p></div>'));
+      };
+      const paint = () => {
+        const keep = focused && bar.contains(focused) ? [...bar.children].indexOf(focused) : -1;
+        bar.innerHTML = '';
+        FILTERS.forEach(([k, label, opts]) => {
+          const cur = opts.find((o) => o[0] === (filt[k] || '')) || opts[0];
+          const b = el(`<button class="f chip${cur[0] ? ' on' : ''}">${esc(label)}: ${esc(cur[1])}</button>`);
+          b.onclick = () => {
+            const i = opts.indexOf(cur);
+            const nx = opts[(i + 1) % opts.length][0];
+            if (nx) filt[k] = nx; else delete filt[k];
+            paint(); run();
+          };
+          bar.appendChild(b);
+        });
+        if (Object.keys(filt).length) {
+          const c = el('<button class="f chip">Quitar filtros</button>');
+          c.onclick = () => { Object.keys(filt).forEach((k) => delete filt[k]); paint(); run(); };
+          bar.appendChild(c);
+        }
+        if (keep >= 0) setFocus(bar.children[Math.min(keep, bar.children.length - 1)], false);
+      };
+      paint();
+      await run();
       return;
     }
     const recent = store.searches.slice(0, 8);
     if (recent.length) {
       const r = el('<section class="row"><h2>Búsquedas recientes</h2><div class="chips"></div></section>');
       recent.forEach((s) => { const b = el(`<button class="f chip">${icon('history', 26)} ${esc(s)}</button>`); b.onclick = () => go('search', { q: s }); r.querySelector('.chips').appendChild(b); });
+      // Con el control no hay ✕ por búsqueda: un solo botón las borra todas
+      const clr = el('<button class="f chip chip-quiet">Borrar recientes</button>');
+      clr.onclick = () => { store.searches.slice().forEach((s) => removeSearch(s)); r.remove(); setFocus(view.querySelector('.f') || app.querySelector('.nav.on')); };
+      r.querySelector('.chips').appendChild(clr);
       body.appendChild(r);
     }
     const cats = [
@@ -321,7 +375,8 @@ const routes = {
     ];
     const g = el('<section class="row"><h2>Explorar categorías</h2><div class="cats"></div></section>');
     cats.forEach(([l, qq, ic, a, b]) => {
-      const t = el(`<button class="f cat" style="background:linear-gradient(135deg,${a},${b})">${icon(ic, 44)}<span>${esc(l)}</span></button>`);
+      // Mosaico neutro: el color de la categoría queda solo en el ícono, como en Android y PC
+      const t = el(`<button class="f cat" style="--cat:${a}">${icon(ic, 44)}<span>${esc(l)}</span></button>`);
       const map = { 'Películas': 'peliculas', 'Series': 'series', 'Conciertos': 'conciertos', 'Deportes': 'deportes', 'Noticias': 'noticias', 'Infantil': 'infantil', 'Música': 'musica', 'Videojuegos': 'videojuegos' };
       t.onclick = () => (map[l] ? go('cat', { id: map[l] }) : go('search', { q: qq }));
       g.querySelector('.cats').appendChild(t);
