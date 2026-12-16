@@ -170,6 +170,16 @@ object NowPlaying {
             startDirectWatch(appContext, video)
             return
         }
+        // Prepara el descifrador del plan B (videos de niños) una vez por sesión, 15 s después de
+        // empezar un video: en ese momento el motor de Chrome ya está cargado para el reproductor,
+        // así que no suma memoria, y el trabajo pesado solo se hace una vez por versión de YouTube.
+        if (!solverWarmed) {
+            solverWarmed = true
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                kotlinx.coroutines.delay(15_000)
+                com.silva.vidtube.data.JsSolver.warm(appContext)
+            }
+        }
         loadJob = scope.launch {
             try {
                 val cached = prefetched?.takeIf { it.first == video.url }?.second
@@ -311,6 +321,7 @@ object NowPlaying {
     private var stallJob: Job? = null
 
     /** Intentos de recuperación del video actual (se reinicia al abrir otro). */
+    private var solverWarmed = false
     private var ytRecoveries = 0
     private var recoverJob: Job? = null
 

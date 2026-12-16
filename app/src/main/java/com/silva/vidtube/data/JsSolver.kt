@@ -129,6 +129,8 @@ object JsSolver {
             Log.i(TAG, "Preparando el reproductor ${p.hash} ($v) por adelantado")
             solveWith(context, v, emptyList(), listOf("vidtubewarmup0123"), important = false)
         }.onFailure { Log.w(TAG, "No se pudo preparar el reproductor", it) }
+        // Queda guardado en el disco: se suelta de la memoria hasta que haga falta
+        synchronized(this) { current = null }
     }
 
     /**

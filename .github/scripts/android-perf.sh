@@ -27,7 +27,10 @@ measure() {
   echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB" | tee -a $R
 }
 : > $R
-[ -f old.apk ] && measure "Versión publicada" old.apk
-measure "Versión nueva    " app.apk
+# Se alternan (publicada, nueva, publicada, nueva) para que el orden no favorezca a ninguna
+for round in 1 2; do
+  [ -f old.apk ] && measure "Versión publicada ($round)" old.apk
+  measure "Versión nueva     ($round)" app.apk
+done
 [ -n "$GITHUB_STEP_SUMMARY" ] && { echo '### Rendimiento (emulador)'; sed 's/^/- /' $R; } >> "$GITHUB_STEP_SUMMARY"
 exit 0
