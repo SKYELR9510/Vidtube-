@@ -495,3 +495,53 @@ button.set-row:hover { background: rgba(255, 255, 255, .03); }
 .modal-btns { display: flex; justify-content: flex-end; gap: 10px; }
 .btn-ghost { padding: 10px 18px; border-radius: 22px; background: var(--chip); font-weight: 600; }
 .btn-ghost:hover { filter: brightness(1.15); }
+
+/* ---------- TV abierta ---------- */
+.tv-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin: 8px 0 18px; flex-wrap: wrap; }
+.tv-head h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.01em; }
+.tv-head p { margin: 4px 0 0; }
+.tv-search { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border-radius: 21px; background: var(--chip); border: 1px solid var(--divider); color: var(--muted); min-width: 260px; }
+.tv-search input { flex: 1; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 15px; }
+.tv-filters { margin-bottom: 18px; }
+.tv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
+.tv-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 44px 14px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--divider); cursor: pointer; text-align: center; transition: border-color .15s, transform .15s; }
+.tv-card:hover { border-color: var(--red); transform: translateY(-2px); }
+.tv-card.off { opacity: .5; }
+.tv-logo { width: 96px; height: 96px; border-radius: 22px; background: #fff; display: grid; place-items: center; overflow: hidden; margin-bottom: 6px; }
+.tv-logo img { width: 100%; height: 100%; object-fit: contain; padding: 8px; box-sizing: border-box; }
+.tv-logo span { color: #1a1c22; font-weight: 800; font-size: 26px; }
+.tv-logo.sm { width: 56px; height: 56px; border-radius: 14px; margin: 0; }
+.tv-logo.xs { width: 40px; height: 40px; border-radius: 10px; margin: 0; flex: none; }
+.tv-logo.sm span, .tv-logo.xs span { font-size: 15px; }
+.tv-name { font-weight: 700; font-size: 15px; }
+.tv-cat { color: var(--muted); font-size: 13px; }
+.tv-live, .tvp-live { position: absolute; top: 12px; left: 12px; padding: 3px 8px; border-radius: 6px; background: var(--red-fill); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.tv-fav { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.tv-fav:hover { background: var(--chip); color: var(--text); }
+.tv-fav.on { color: #F5B700; }
+.tvp { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; }
+.tvp-stage { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 18px; overflow: hidden; }
+.tvp-stage video { width: 100%; height: 100%; display: block; background: #000; }
+.tvp-stage:fullscreen { border-radius: 0; }
+.tvp-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #fff; text-align: center; padding: 24px; background: rgba(0, 0, 0, .55); }
+.tvp-msg[hidden] { display: none; }
+.tvp-msg b { font-size: 18px; }
+.tvp-msg span { color: #c9ccd4; }
+.tvp-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 28px 14px 12px; background: linear-gradient(transparent, rgba(0, 0, 0, .75)); color: #fff; opacity: 0; transition: opacity .2s; }
+.tvp-stage:hover .tvp-bar, .tvp-stage:focus-within .tvp-bar { opacity: 1; }
+.tvp-bar .iconbtn { color: #fff; }
+.tvp-bar .tvp-live { position: static; }
+.tvp-bar .tvp-live[hidden] { display: none; }
+.tvp-vol { width: 110px; accent-color: var(--red); }
+.tvp-sp { flex: 1; }
+.tvp-info { display: flex; align-items: center; gap: 14px; margin-top: 16px; }
+.tvp-info h2 { margin: 0; font-size: 22px; }
+.tvp-info p { margin: 2px 0 0; }
+.tvp-side h3 { margin: 0 0 10px; font-size: 16px; }
+.tvp-list { display: flex; flex-direction: column; gap: 4px; max-height: calc(100vh - 170px); overflow-y: auto; }
+.tvp-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; text-align: left; font-weight: 600; color: var(--text); }
+.tvp-item:hover { background: var(--chip); }
+.tvp-item.off { opacity: .5; }
+.tvp-item span { flex: 1; }
+.tvp-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+@media (max-width: 1100px) { .tvp { grid-template-columns: 1fr; } .tvp-list { max-height: none; } }

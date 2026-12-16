@@ -158,7 +158,13 @@ ipcMain.handle('mint-pot', async (e, identifier) => {
 });
 
 // ---------- Red de la app (desde el proceso principal, solo a sitios permitidos) ----------
-const ALLOWED_HOSTS = /(^|\.)(youtube\.com|youtu\.be|googlevideo\.com|googleapis\.com|google\.com|ytimg\.com|ggpht\.com|github\.com|githubusercontent\.com)$/i;
+const ALLOWED_HOSTS = /(^|\.)(youtube\.com|youtu\.be|googlevideo\.com|googleapis\.com|google\.com|ytimg\.com|ggpht\.com|github\.com|githubusercontent\.com|inversionesilva\.com)$/i;
+// TV abierta: solo los servidores de los canales que vienen de tu panel (también por http)
+const iptvHosts = new Set();
+ipcMain.on('iptv-allow', (e, hosts) => {
+  if (!fromApp(e) || !Array.isArray(hosts)) return;
+  hosts.slice(0, 1000).forEach((h) => { if (typeof h === 'string' && /^[a-z0-9.-]{1,253}$/i.test(h)) iptvHosts.add(h.toLowerCase()); });
+});
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'OPTIONS']);
 const inflight = new Map();
 ipcMain.handle('net-fetch', async (e, req) => {
@@ -166,12 +172,21 @@ ipcMain.handle('net-fetch', async (e, req) => {
   const { id, url, method, headers, body } = req || {};
   let u;
   try { u = new URL(String(url)); } catch { return { error: 'dirección inválida' }; }
-  if (u.protocol !== 'https:' || !ALLOWED_HOSTS.test(u.hostname)) return { error: 'destino no permitido' };
+  const okYt = u.protocol === 'https:' && ALLOWED_HOSTS.test(u.hostname);
+  const okIptv = (u.protocol === 'https:' || u.protocol === 'http:') && iptvHosts.has(u.hostname.toLowerCase());
+  if (!okYt && !okIptv) return { error: 'destino no permitido' };
   const m = String(method || 'GET').toUpperCase();
   if (!ALLOWED_METHODS.has(m)) return { error: 'método no permitido' };
   const h = {};
   if (headers && typeof headers === 'object') {
     for (const [k, v] of Object.entries(headers)) if (typeof k === 'string' && typeof v === 'string' && !/[\r\n]/.test(k + v)) h[k] = v;
+  }
+  // TV abierta: identificación del navegador y página de origen que pide cada canal
+  for (const [k, v] of Object.entries(h)) {
+    const real = { 'x-vt-ua': 'User-Agent', 'x-vt-referer': 'Referer', 'x-vt-origin': 'Origin' }[k.toLowerCase()];
+    if (!real) continue;
+    delete h[k];
+    if (okIptv) h[real] = v;
   }
   if (body != null && typeof body !== 'string' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body)) return { error: 'contenido inválido' };
   const ac = new AbortController();

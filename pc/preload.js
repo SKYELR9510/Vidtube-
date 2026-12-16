@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('vtNative', {
   mintPot: (id) => ipcRenderer.invoke('mint-pot', id),
   // Ejecuta el código del reproductor de YouTube (descifrado) en una ventana aislada sin red
   evalPlayer: (code) => ipcRenderer.invoke('eval-player', code),
+  // TV abierta: servidores de los canales de tu panel que la app puede usar
+  allowIptv: (hosts) => ipcRenderer.send('iptv-allow', hosts),
   net: {
     fetch: (id, url, method, headers, body) => ipcRenderer.invoke('net-fetch', { id, url, method, headers, body }),
     abort: (id) => ipcRenderer.send('net-abort', id),

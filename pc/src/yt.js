@@ -681,3 +681,34 @@ export async function playable(id, seconds, attempt = 0) {
   err.details = errors;
   throw err;
 }
+
+/**
+ * TV abierta: el directo que está transmitiendo ahora el canal oficial de YouTube.
+ * Acepta un enlace de video (watch, youtu.be, /live/…) o de canal (/@nombre, /channel/UC…).
+ * Devuelve { id, title } o null si no está en vivo.
+ */
+export async function channelLive(raw) {
+  await init();
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const vid = /(?:[?&]v=|youtu\.be\/|\/live\/|\/shorts\/)([\w-]{11})/.exec(s);
+  if (vid) return { id: vid[1], title: '' };
+  let browseId = (/\/channel\/(UC[\w-]{22})/.exec(s) || [])[1] || null;
+  if (!browseId) {
+    const url = /^https?:/i.test(s) ? s : 'https://www.youtube.com/' + (s.startsWith('@') ? s : '@' + s);
+    const ep = await yt.resolveURL(url);
+    browseId = ep?.payload?.browseId || null;
+  }
+  if (!browseId) return null;
+  const ch = await getChannel(browseId);
+  const ls = await ch.getLiveStreams();
+  const walk = (n, out) => {
+    if (!n) return out;
+    if (Array.isArray(n)) { n.forEach((x) => walk(x, out)); return out; }
+    if (n.id && /^[\w-]{11}$/.test(n.id) && (n.is_live || /\b(live|en vivo|en directo)\b/i.test(JSON.stringify(n.badges || n.thumbnail_overlays || '')))) out.push(n);
+    walk(n.contents, out); walk(n.items, out); walk(n.content, out);
+    return out;
+  };
+  const live = walk(ls.videos || ls.current_tab?.content?.contents || [], [])[0];
+  return live ? { id: live.id, title: txt(live.title) } : null;
+}

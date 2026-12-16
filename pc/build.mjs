@@ -3,6 +3,11 @@ await build({
   entryPoints: ['src/app.js'],
   bundle: true,
   loader: { '.txt': 'text' },
+  // Panel de canales (TV abierta): dirección y clave incluidas al compilar, como en Android
+  define: {
+    __PANEL_URL__: JSON.stringify(process.env.VIDTUBE_PANEL_URL || 'https://vidtube.inversionesilva.com/'),
+    __PANEL_KEY__: JSON.stringify(process.env.VIDTUBE_PANEL_KEY || ''),
+  },
   format: 'iife',
   platform: 'browser',
   target: ['chrome120'],

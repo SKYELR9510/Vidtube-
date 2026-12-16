@@ -46,6 +46,8 @@ jobs:
       - name: Compilar instalador
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # TV abierta: la clave del panel (la misma de Android) va incluida en la app
+          VIDTUBE_PANEL_KEY: ${{ secrets.VIDTUBE_PANEL_KEY }}
         run: npm run dist
       - name: Publicar
         uses: softprops/action-gh-release@v2

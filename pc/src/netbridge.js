@@ -23,7 +23,7 @@
     init = init || {};
     const req = input instanceof Request ? input : null;
     const url = new URL(req ? req.url : String(input), location.href);
-    if (url.protocol !== 'https:') return original(input, init);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return original(input, init);
     const method = String(init.method || (req && req.method) || 'GET').toUpperCase();
     const headers = {};
     if (req) req.headers.forEach((v, k) => { headers[k] = v; });

@@ -2,6 +2,7 @@
 import * as YT from './yt.js';
 import { icon } from './icons.js';
 import { createPlayer } from './player.js';
+import { tvRoutes } from './tvabierta.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
   isDisliked, toggleDislike, clearDislike, removeSearch,
@@ -36,6 +37,7 @@ app.innerHTML = `
       <button data-go="home" title="Inicio">${icon('home')}<span>Inicio</span></button>
       <button data-go="shorts" title="Shorts">${icon('bolt')}<span>Shorts</span></button>
       <button data-go="explore" title="Explorar">${icon('compass')}<span>Explorar</span></button>
+      <button data-go="tvabierta" title="TV abierta">${icon('tv')}<span>TV abierta</span></button>
       <button data-go="subs" title="Suscripciones">${icon('subs')}<span>Suscripciones</span></button>
       <button data-go="library" title="Biblioteca">${icon('bookmark')}<span>Biblioteca</span></button>
       <div class="side-sep"></div>
@@ -532,12 +534,13 @@ const routes = {
       ['Ciencia y tecnología', 'ciencia y tecnología', 'science', '#1B8FA6', '#06303A'],
       ['Viajes y estilo de vida', 'viajes vlog', 'travel', '#2B6FD6', '#0A2450'],
       ['Comida y recetas', 'recetas fáciles', 'food', '#C7502A', '#43160A'],
+      ['TV abierta', '@tvabierta', 'tv', '#D92E48', '#3a050b'],
     ];
     const g = el('<div class="cats"></div>');
     cats.forEach(([label, q, ic, a]) => {
       // Tarjeta neutra: el color de la categoría queda solo en el ícono (como en Android)
       const t = el(`<button class="cat" style="--cat:${a}">${icon(ic, 34)}<span>${esc(label)}</span></button>`);
-      t.onclick = () => (q.startsWith('#') ? go('home', { cat: q.slice(1) }) : go('search', { q }));
+      t.onclick = () => (q === '@tvabierta' ? go('tvabierta') : q.startsWith('#') ? go('home', { cat: q.slice(1) }) : go('search', { q }));
       g.appendChild(t);
     });
     v.appendChild(g);
@@ -865,6 +868,8 @@ const routes = {
     v.querySelector('.dbg').onclick = () => { const l = v.querySelector('.dbg-log'); l.textContent = YT.debug.join('\n') || 'Sin registros todavía.'; l.classList.toggle('open'); };
   },
 };
+// TV abierta (canales de tu panel)
+Object.assign(routes, tvRoutes({ el, esc, icon, go, emptyBox, errorBox, bindRetry }));
 
 // ---------- Explorar desde la barra de búsqueda vacía ----------
 input.addEventListener('keydown', (e) => { if (e.key === 'Escape') input.blur(); });

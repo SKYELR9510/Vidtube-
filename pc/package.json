@@ -19,7 +19,8 @@
     "shaka-player": "4.12.6",
     "youtubei.js": "18.3.0",
     "bgutils-js": "4.0.3",
-    "core-js": "3.39.0"
+    "core-js": "3.39.0",
+    "mux.js": "6.3.0"
   },
   "build": {
     "appId": "com.silva.vidtube.pc",
