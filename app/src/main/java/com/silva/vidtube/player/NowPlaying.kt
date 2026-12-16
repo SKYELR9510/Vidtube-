@@ -320,8 +320,9 @@ object NowPlaying {
 
     private var stallJob: Job? = null
 
-    /** Intentos de recuperación del video actual (se reinicia al abrir otro). */
+    /** ¿Ya se preparó el descifrador del plan B en esta sesión? */
     private var solverWarmed = false
+    /** Intentos de recuperación del video actual (se reinicia al abrir otro). */
     private var ytRecoveries = 0
     private var recoverJob: Job? = null
 
