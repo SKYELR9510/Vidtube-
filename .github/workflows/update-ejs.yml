@@ -1,0 +1,56 @@
+name: Actualizar descifrador de YouTube (yt-dlp ejs)
+
+# Todos los días revisa si yt-dlp publicó un solucionador nuevo. Si lo hay, lo prueba contra el
+# reproductor actual de YouTube y, si funciona, lo deja en remote/ para que las apps lo descarguen
+# solas, SIN publicar una versión nueva de la app.
+# También prueba cada día el solucionador vigente y anota cuánto tarda (en el resumen del flujo).
+on:
+  schedule:
+    - cron: "41 */6 * * *"   # cada 6 horas
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ejs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Probar el solucionador vigente
+        continue-on-error: true
+        run: node .github/scripts/ejs-check.mjs remote/ejs/yt.solver.lib.min.js remote/ejs/yt.solver.core.min.js
+
+      - name: Buscar y probar uno nuevo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          CUR=$(node -p "require('./remote/config.json').ejs.version")
+          NEW=$(gh release view -R yt-dlp/ejs --json tagName -q .tagName)
+          echo "Vigente: $CUR  ·  Último de yt-dlp: $NEW"
+          if [ -z "$NEW" ] || [ "$NEW" = "$CUR" ]; then echo "Nada que hacer."; exit 0; fi
+          mkdir -p /tmp/ejs-new
+          gh release download "$NEW" -R yt-dlp/ejs -D /tmp/ejs-new -p 'yt.solver.lib.min.js' -p 'yt.solver.core.min.js'
+          set +e
+          node .github/scripts/ejs-check.mjs /tmp/ejs-new/yt.solver.lib.min.js /tmp/ejs-new/yt.solver.core.min.js
+          RC=$?
+          set -e
+          if [ "$RC" = "1" ]; then echo "::error::El solucionador $NEW no funciona con el reproductor actual; no se publica."; exit 1; fi
+          [ "$RC" = "2" ] && echo "::warning::No se pudo probar $NEW (YouTube no respondió); se publica igual: la app vuelve al anterior si falla."
+          cp /tmp/ejs-new/yt.solver.*.min.js remote/ejs/
+          L=$(sha256sum remote/ejs/yt.solver.lib.min.js | cut -d' ' -f1)
+          C=$(sha256sum remote/ejs/yt.solver.core.min.js | cut -d' ' -f1)
+          node -e "
+            const fs=require('fs');const c=JSON.parse(fs.readFileSync('remote/config.json'));
+            Object.assign(c.ejs,{version:'$NEW',libSha256:'$L',coreSha256:'$C'});
+            fs.writeFileSync('remote/config.json',JSON.stringify(c,null,2)+'\n');"
+          git config user.name "vidtube-bot"
+          git config user.email "vidtube-bot@users.noreply.github.com"
+          git add remote
+          git commit -m "Descifrador de YouTube $NEW (llega a las apps sin actualizar)"
+          git push
