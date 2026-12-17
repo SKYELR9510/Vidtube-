@@ -1,0 +1,14 @@
+{
+  "_info": "Ajustes que la app de Vidtube lee sin necesidad de actualizarse. El robot update-ejs.yml cambia la sección ejs cada vez que yt-dlp publica un solucionador nuevo (después de probarlo).",
+  "tvClientVersion": "5.20260707",
+  "tvUserAgent": "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+  "playerVariants": ["tv", "main"],
+  "solverTimeoutSec": 60,
+  "ejs": {
+    "version": "0.9.0",
+    "lib": "ejs/yt.solver.lib.min.js",
+    "core": "ejs/yt.solver.core.min.js",
+    "libSha256": "e6fe4b2737342acc9d89fa5f92d396327f70e4eb440502559dd10698db4eeb92",
+    "coreSha256": "0d53402acfb7633a0cef0f7721a4c6afcaf535e69b9929b3735cd91d86b4d304"
+  }
+}

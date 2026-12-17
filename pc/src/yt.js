@@ -541,8 +541,9 @@ async function playerId() {
 async function decipherFormats(list) {
   try {
     const id = await playerId();
+    const t = Date.now();
     const urls = await decipherAll(id, list.map((f) => ({ url: f.url, cipher: f.signature_cipher || f.cipher })));
-    log('descifrado con yt-dlp (reproductor ' + id + ')');
+    log('descifrado con yt-dlp (reproductor ' + id + ', ' + (Date.now() - t) + ' ms)');
     return new Map(list.map((f, i) => [f, urls[i]]));
   } catch (e) {
     log('solucionador yt-dlp falló, uso youtubei.js:', e.message);

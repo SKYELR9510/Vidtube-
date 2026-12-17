@@ -14,7 +14,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
-      changed: ${{ steps.compare.outputs.changed }}
+      changed: ${{ steps.apply.outputs.changed || steps.compare.outputs.changed }}
     steps:
       - uses: actions/checkout@v5
 
@@ -35,6 +35,33 @@ jobs:
           fi
           sed -i "s|NewPipeExtractor:$CUR_EXT|NewPipeExtractor:$NEW_EXT|" app/build.gradle.kts
           [ -n "$NEW_JSON" ] && sed -i "s|nanojson:$CUR_JSON|nanojson:$NEW_JSON|" app/build.gradle.kts
+          echo "candidate=true" >> "$GITHUB_OUTPUT"
+          echo "ext=$NEW_EXT" >> "$GITHUB_OUTPUT"
+
+      # Antes de tocar la app se comprueba que el motor nuevo compila y pasa las pruebas.
+      # Si no (por ejemplo, NewPipe pasó a un Kotlin más nuevo), se deja la versión actual y se avisa.
+      - uses: actions/setup-java@v5
+        if: steps.compare.outputs.candidate == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.compare.outputs.candidate == 'true'
+      - name: Compilar y probar con el motor nuevo
+        id: verify
+        if: steps.compare.outputs.candidate == 'true'
+        continue-on-error: true
+        run: ./gradlew --no-daemon :app:compileReleaseKotlin :app:testReleaseUnitTest
+      - name: Aplicar solo si funcionó
+        id: apply
+        if: steps.compare.outputs.candidate == 'true'
+        run: |
+          if [ "${{ steps.verify.outcome }}" != "success" ]; then
+            echo "::warning::El motor de NewPipe ${{ steps.compare.outputs.ext }} no compila o no pasa las pruebas con Vidtube; se mantiene el actual."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NEW_EXT="${{ steps.compare.outputs.ext }}"
           git config user.name "vidtube-bot"
           git config user.email "vidtube-bot@users.noreply.github.com"
           git commit -am "Actualizar motor de YouTube (NewPipe Extractor ${NEW_EXT:0:10})"

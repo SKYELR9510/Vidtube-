@@ -33,6 +33,8 @@ class VidtubeApp : Application() {
         // Evita que errores tardíos de RxJava (WebView del PoToken) cierren la app
         RxJavaPlugins.setErrorHandler { Log.w("Vidtube", "Error RxJava no entregado", it) }
 
+        // Ajustes remotos (antes que el reproductor: define el navegador de TV del plan B)
+        com.silva.vidtube.data.RemoteFix.init(this)
         Library.init(this)
         com.silva.vidtube.data.FeedCache.init(this)
         com.silva.vidtube.data.HomePrefs.init(this)
@@ -44,6 +46,14 @@ class VidtubeApp : Application() {
         // Enlaces del panel web: se actualizan al abrir la app
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
             com.silva.vidtube.data.PanelLinks.refresh()
+        }
+        // Plan B de videos de niños: revisa si GitHub tiene un descifrador nuevo (una consulta
+        // pequeña, como mucho cada 6 horas). Espera 20 s para no competir con el inicio.
+        // La preparación del reproductor se hace al ver un video (NowPlaying), no aquí: así no
+        // se carga el motor de Chrome mientras solo navegas por el Inicio.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
+            kotlinx.coroutines.delay(20_000)
+            com.silva.vidtube.data.RemoteFix.refresh()
         }
         com.silva.vidtube.download.Downloads.init(this)
 

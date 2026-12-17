@@ -34,11 +34,13 @@ import java.util.concurrent.ConcurrentHashMap
 object KidsFallback {
     private const val TAG = "VidtubeKids"
 
-    const val TV_USER_AGENT =
+    const val TV_USER_AGENT_DEFAULT =
         "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) " +
             "Version/2.4.0 TV Safari/538.1"
     private const val CLIENT_NAME = "TVHTML5"
-    private const val CLIENT_VERSION = "5.20260707"
+    /** Navegador de TV que imitamos (se puede cambiar desde GitHub, ver RemoteFix). */
+    val TV_USER_AGENT: String get() = RemoteFix.config.tvUserAgent
+    private val CLIENT_VERSION: String get() = RemoteFix.config.tvClientVersion
     private const val CLIENT_ID = "7"
 
     /** Videos que se están reproduciendo con este plan B (el reproductor usa otro "navegador"). */
@@ -78,7 +80,7 @@ object KidsFallback {
             )
         }.onFailure { Log.w(TAG, "Sin visitorData", it) }.getOrNull()
 
-        val sts = JsSolver.signatureTimestamp()
+        val sts = JsSolver.signatureTimestamp(com.silva.vidtube.VidtubeApp.instance)
             ?: runCatching { YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId) }
                 .onFailure { Log.w(TAG, "Sin signatureTimestamp", it) }
                 .getOrNull()
@@ -214,16 +216,21 @@ object KidsFallback {
         }
 
         // 2) Resolver todos los desafíos de una vez con el reproductor de YouTube
+        val ctx = com.silva.vidtube.VidtubeApp.instance
+        val sigs = raws.mapNotNull { it.s }
+        val ns = raws.mapNotNull { it.n }
         val (sigMap, nMap) = try {
-            JsSolver.solve(
-                com.silva.vidtube.VidtubeApp.instance,
-                raws.mapNotNull { it.s },
-                raws.mapNotNull { it.n },
-            )
+            JsSolver.solve(ctx, sigs, ns)
         } catch (e: Exception) {
             Log.w(TAG, "Solucionador falló", e)
-            firstError = "${e.javaClass.simpleName}: ${e.message}".take(160)
-            emptyMap<String, String>() to emptyMap()
+            // ¿Hay un solucionador más nuevo en GitHub? Se descarga y se reintenta una vez
+            val retried = if (RemoteFix.refresh(force = true)) {
+                runCatching { JsSolver.solve(ctx, sigs, ns) }.getOrNull()
+            } else null
+            retried ?: run {
+                firstError = "${e.javaClass.simpleName}: ${e.message}".take(160)
+                emptyMap<String, String>() to emptyMap()
+            }
         }
 
         // 3) Armar las URLs finales y los streams
@@ -284,6 +291,10 @@ object KidsFallback {
                     "$unsupported no soportados, abr=$abr). ${firstError ?: ""}"
             )
         }
+        // La TV recibe los enlaces con un tiempo de espera (YouTube los rechaza con 403 durante
+        // unos segundos, el lugar de su anuncio). Esperamos a que estén listos antes de reproducir.
+        (audios.firstOrNull()?.content ?: videoOnly.firstOrNull()?.content ?: videos.firstOrNull()?.content)
+            ?.let { waitUntilReady(it) }
         info.videoStreams = videos
         info.videoOnlyStreams = videoOnly
         info.audioStreams = audios
@@ -291,6 +302,37 @@ object KidsFallback {
         tvVideos += videoId
         Log.i(TAG, "Video $videoId cargado con el plan B (TV): ${videoOnly.size} video, ${audios.size} audio")
         return info
+    }
+
+    /**
+     * Pide 1 byte del enlace: si YouTube responde 403 (todavía no está disponible), reintenta
+     * cada 0,7 s hasta 8 s. Si el enlace ya está listo, cuesta una sola consulta pequeña.
+     */
+    private fun waitUntilReady(url: String) {
+        val client = DownloaderImpl.getInstance().client
+        val deadline = System.currentTimeMillis() + 8_000
+        var tries = 0
+        while (true) {
+            tries++
+            val code = runCatching {
+                client.newCall(
+                    okhttp3.Request.Builder().url(url)
+                        .header("User-Agent", TV_USER_AGENT)
+                        .header("Range", "bytes=0-0")
+                        .build()
+                ).execute().use { it.code }
+            }.getOrElse { return } // sin red: que el reproductor lo intente
+            if (code != 403) {
+                if (tries > 1) Log.i(TAG, "Enlace listo tras $tries intentos")
+                return
+            }
+            if (System.currentTimeMillis() > deadline) {
+                Log.w(TAG, "YouTube sigue rechazando el enlace (403)")
+                RemoteFix.refresh(force = true)
+                throw ContentNotAvailableException("Plan B (TV): YouTube rechazó los enlaces (403)")
+            }
+            Thread.sleep(700)
+        }
     }
 
     /**
