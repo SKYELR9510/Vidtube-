@@ -16,8 +16,11 @@ measure() {
     t=$(A shell am start -W -n $PKG/.MainActivity | tr -d '\r' | awk -F': ' '/TotalTime/{print $2}')
     times="$times $t"; sleep 6
   done
-  # Primer minuto de uso tras abrir (incluye las tareas de fondo que arrancan a los 20 s)
+  # Primer minuto de uso tras abrir (incluye las tareas de fondo que arrancan a los 20 s).
+  # Sin internet: el Inicio sale de lo guardado y las dos versiones muestran exactamente lo mismo,
+  # así la memoria compara la app y no las miniaturas que YouTube haya mandado en ese momento.
   A shell am force-stop $PKG; sleep 2
+  A shell svc wifi disable; A shell svc data disable; sleep 3
   A shell am start -W -n $PKG/.MainActivity >/dev/null
   sleep 60
   local pid=$(A shell pidof $PKG | tr -d '\r')
@@ -27,6 +30,7 @@ measure() {
   local wv=$(grep -o 'WebViews: *[0-9]*' /tmp/mem.txt | grep -o '[0-9]*$')
   # Desglose (KB): Java, nativa, código, gráficos
   local det=$(awk '/Java Heap:/{j=$3} /Native Heap:/{n=$3} /^ *Code:/{c=$2} /Graphics:/{g=$2} END{printf "Java %d · nativa %d · código %d · gráficos %d MB", j/1024, n/1024, c/1024, g/1024}' /tmp/mem.txt)
+  A shell svc wifi enable; A shell svc data enable; sleep 5
   local avg=$(echo $times | awk '{s=0;for(i=1;i<=NF;i++)s+=$i;print int(s/NF)}')
   echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB · WebViews abiertos en el Inicio: ${wv:-?} · ($det)" | tee -a $R
 }
