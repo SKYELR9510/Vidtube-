@@ -44,5 +44,5 @@ A shell settings put system user_rotation 1; sleep 6; shot 14-horizontal
 timeout 20 adb logcat -d -t 400 '*:E' > $OUT/logcat-errores.txt 2>/dev/null
 # Cuánto tarda el descifrador del plan B en este emulador (se prepara 15 s después de abrir un video)
 timeout 20 adb logcat -d -s VidtubeJs:* VidtubeRemote:* VidtubeKids:* > $OUT/descifrador.txt 2>/dev/null
-cat $OUT/descifrador.txt | tail -20
+grep -vE '\s(at |\.\.\. [0-9]+ more)' $OUT/descifrador.txt | cut -c1-300 | tail -40
 exit 0
