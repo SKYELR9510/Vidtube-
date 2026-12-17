@@ -666,7 +666,12 @@ public final class YoutubeHttpDataSource extends BaseDataSource implements HttpD
 
         httpURLConnection.setRequestProperty(HttpHeaders.TE, "trailers");
 
-        if (isVisionOsStreamingUrl(requestUrl)) {
+        // Videos del plan B (cliente de TV): con el navegador de la TV y por GET
+        final boolean tvUrl = isTvStreamingUrl(requestUrl);
+        if (tvUrl) {
+            httpURLConnection.setRequestProperty(HttpHeaders.USER_AGENT,
+                    com.silva.vidtube.data.KidsFallback.INSTANCE.getTV_USER_AGENT());
+        } else if (isVisionOsStreamingUrl(requestUrl)) {
             httpURLConnection.setRequestProperty(HttpHeaders.USER_AGENT,
                     getVisionOsUserAgent(null));
         } else {
@@ -677,6 +682,11 @@ public final class YoutubeHttpDataSource extends BaseDataSource implements HttpD
         httpURLConnection.setRequestProperty(HttpHeaders.ACCEPT_ENCODING,
                 allowGzip ? "gzip" : "identity");
         httpURLConnection.setInstanceFollowRedirects(followRedirects);
+        if (tvUrl) {
+            httpURLConnection.setRequestMethod("GET");
+            httpURLConnection.connect();
+            return httpURLConnection;
+        }
         // Most clients use POST requests to fetch contents
         httpURLConnection.setRequestMethod("POST");
         httpURLConnection.setDoOutput(true);
@@ -917,6 +927,11 @@ public final class YoutubeHttpDataSource extends BaseDataSource implements HttpD
      * unnecessary because the whole resource is being requested.
      */
     @Nullable
+    /** Enlace entregado al cliente de TV (TVHTML5), como los del plan B de videos de niños. */
+    private static boolean isTvStreamingUrl(@NonNull final String url) {
+        return url.contains("c=TVHTML5") || url.contains("c%3DTVHTML5");
+    }
+
     private static String buildRangeParameter(final long position, final long length) {
         if (position == 0 && length == C.LENGTH_UNSET) {
             return null;
