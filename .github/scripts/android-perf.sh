@@ -22,9 +22,11 @@ measure() {
   sleep 60
   local pid=$(A shell pidof $PKG | tr -d '\r')
   local cpu=$(A shell cat /proc/$pid/stat | tr -d '\r' | awk '{print ($14+$15)*10}')
-  local pss=$(A shell dumpsys meminfo $PKG | tr -d '\r' | awk '/TOTAL PSS:/{print $3; exit} /^ *TOTAL /{print $2; exit}')
+  A shell dumpsys meminfo $PKG | tr -d '\r' > /tmp/mem.txt
+  local pss=$(awk '/TOTAL PSS:/{print $3; exit} /^ *TOTAL /{print $2; exit}' /tmp/mem.txt)
+  local wv=$(grep -o 'WebViews: *[0-9]*' /tmp/mem.txt | grep -o '[0-9]*$')
   local avg=$(echo $times | awk '{s=0;for(i=1;i<=NF;i++)s+=$i;print int(s/NF)}')
-  echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB" | tee -a $R
+  echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB · WebViews abiertos en el Inicio: ${wv:-?}" | tee -a $R
 }
 : > $R
 # Se alternan (publicada, nueva, publicada, nueva) para que el orden no favorezca a ninguna
