@@ -22,8 +22,10 @@ import java.util.concurrent.TimeUnit
  *
  * Para que sea rápido:
  *  - Usa la variante de TV del reproductor (la que usa yt-dlp desde nov-2026), más liviana.
- *  - El trabajo pesado (preparar el reproductor) se hace UNA vez por versión de YouTube y se
- *    guarda en el celular. Con eso ni siquiera hace falta volver a descargar el reproductor.
+ *  - El trabajo pesado (preparar el reproductor) se hace UNA vez por versión de YouTube, solo
+ *    cuando abres un video que lo necesita, y se guarda en el celular.
+ *  - Nunca se ejecuta por adelantado: todos los WebView de la app comparten el mismo proceso de
+ *    Chrome, y un trabajo largo ahí retrasaría el permiso (token) que necesita CADA video.
  *  - La versión del reproductor se consulta como mucho cada 30 minutos.
  */
 object JsSolver {
@@ -114,24 +116,6 @@ object JsSolver {
 
     fun signatureTimestamp(context: Context): Int? =
         runCatching { prepared(context, variants().first()).sts }.getOrNull()
-
-    /**
-     * Prepara el reproductor de antemano (una vez por versión de YouTube), en segundo plano y
-     * con prioridad baja, para que el primer video de niños no tenga que esperar.
-     */
-    fun warm(context: Context) {
-        runCatching {
-            val v = variants().first()
-            // Si ya está preparado en el disco no se carga nada (no ocupa memoria)
-            if (preFile(context, playerHash(), v).isFile) return
-            val p = prepared(context, v)
-            if (p.pre != null) return
-            Log.i(TAG, "Preparando el reproductor ${p.hash} ($v) por adelantado")
-            solveWith(context, v, emptyList(), listOf("vidtubewarmup0123"), important = false)
-        }.onFailure { Log.w(TAG, "No se pudo preparar el reproductor", it) }
-        // Queda guardado en el disco: se suelta de la memoria hasta que haga falta
-        synchronized(this) { current = null }
-    }
 
     /**
      * Resuelve los desafíos. Devuelve mapas desafío → resultado para "sig" y "n".
