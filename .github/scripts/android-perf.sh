@@ -25,8 +25,10 @@ measure() {
   A shell dumpsys meminfo $PKG | tr -d '\r' > /tmp/mem.txt
   local pss=$(awk '/TOTAL PSS:/{print $3; exit} /^ *TOTAL /{print $2; exit}' /tmp/mem.txt)
   local wv=$(grep -o 'WebViews: *[0-9]*' /tmp/mem.txt | grep -o '[0-9]*$')
+  # Desglose (KB): Java, nativa, código, gráficos
+  local det=$(awk '/Java Heap:/{j=$3} /Native Heap:/{n=$3} /^ *Code:/{c=$2} /Graphics:/{g=$2} END{printf "Java %d · nativa %d · código %d · gráficos %d MB", j/1024, n/1024, c/1024, g/1024}' /tmp/mem.txt)
   local avg=$(echo $times | awk '{s=0;for(i=1;i<=NF;i++)s+=$i;print int(s/NF)}')
-  echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB · WebViews abiertos en el Inicio: ${wv:-?}" | tee -a $R
+  echo "$name: arranque en frío${times} ms (promedio $avg ms) · CPU primer minuto ${cpu} ms · memoria $((pss/1024)) MB · WebViews abiertos en el Inicio: ${wv:-?} · ($det)" | tee -a $R
 }
 : > $R
 # Se alternan (publicada, nueva, publicada, nueva) para que el orden no favorezca a ninguna
