@@ -129,13 +129,36 @@ async function prepared(id, variant, ver) {
   return p;
 }
 
+/** Ajustes remotos vigentes (versión del cliente de TV, etc.). */
+export const remoteConfig = () => cfg;
+
+/** "signatureTimestamp" del reproductor (lo pide el cliente de TV). Se guarda por versión. */
+export async function signatureTimestamp(playerId) {
+  const key = 'sts-' + playerId;
+  const saved = await kvGet(key);
+  if (saved) return saved;
+  const r = await fetch(`https://www.youtube.com/s/player/${playerId}/${PATHS.tv}`);
+  if (!r.ok) return null;
+  const code = await r.text();
+  const m = /signatureTimestamp[=:](\d+)/.exec(code);
+  if (!m) return null;
+  await kvSet(key, +m[1]);
+  // El mismo código sirve para descifrar: así no se descarga dos veces
+  try {
+    const sv = await currentSolver();
+    const k = `pre-${playerId}-tv-${sv.ver}`;
+    if (!players.has(k) && !(await kvGet(k))) players.set(k, { key: k, code, pre: null });
+  } catch (e) { /* nada */ }
+  return +m[1];
+}
+
 async function savePre(id, p, pre) {
   p.pre = pre;
   p.code = null;
   await kvSet(p.key, pre);
   // Borra lo de versiones anteriores de YouTube
   const keys = (await kvKeys()) || [];
-  for (const k of keys) if (String(k).startsWith('pre-') && !String(k).includes(id)) await kvDel(k);
+  for (const k of keys) if (/^(pre|sts)-/.test(String(k)) && !String(k).includes(id)) await kvDel(k);
 }
 
 /** Ejecuta el solucionador en la ventana aislada (PC) o aquí mismo (TV). */

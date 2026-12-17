@@ -2,7 +2,7 @@
 import { Innertube, Platform, UniversalCache } from 'youtubei.js/web';
 import { getChallenge, BotGuardClient } from 'bgutils-js/botguard';
 import { WebPoMinter } from 'bgutils-js/webpo';
-import { decipherAll } from './ejs.js';
+import { decipherAll, signatureTimestamp, remoteConfig } from './ejs.js';
 
 // Descifrado de firmas: YouTube.js nos pasa el código del reproductor y lo ejecutamos aquí
 Platform.shim.eval = async (data, env) => {
@@ -488,7 +488,82 @@ async function visionOsStreaming(id) {
     headers: { 'content-type': 'application/json', 'x-goog-api-format-version': '2' },
     body: JSON.stringify(body),
   });
+  return streamingFrom(await r.json());
+}
+
+// ---------- Cliente Smart TV Samsung (el que usa yt-dlp por defecto desde nov-2026) ----------
+const TV_UA_DEFAULT = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1';
+export const tvUserAgent = () => remoteConfig().tvUserAgent || TV_UA_DEFAULT;
+
+/**
+ * Segundos que YouTube bloquea los enlaces de la TV (el lugar del anuncio inicial), calculado
+ * como yt-dlp: duración del anuncio previo, o el momento en que se puede saltar.
+ */
+export function adWaitSeconds(j) {
+  let wait = 0;
+  const visit = (r) => {
+    if (!r) return;
+    const skip = Number(r.skipOffsetMilliseconds);
+    let secs = Number.isFinite(skip) && skip > 0 ? skip / 1000 : NaN;
+    if (!Number.isFinite(secs)) {
+      const len = /(?:^|&)length_seconds=(\d+)/.exec(r.playerVars || '');
+      if (len) secs = +len[1];
+    }
+    if (Number.isFinite(secs)) wait = Math.max(wait, secs);
+  };
+  for (const p of j?.adPlacements || []) {
+    const r = p?.adPlacementRenderer;
+    if (r?.config?.adPlacementConfig?.kind === 'AD_PLACEMENT_KIND_START') visit(r?.renderer?.instreamVideoAdRenderer);
+  }
+  const walk = (n) => {
+    if (!n || typeof n !== 'object') return;
+    if (n.instreamVideoAdRenderer) visit(n.instreamVideoAdRenderer);
+    for (const v of Object.values(n)) walk(v);
+  };
+  for (const s of j?.adSlots || []) {
+    if (s?.adSlotRenderer?.adSlotMetadata?.triggerEvent === 'SLOT_TRIGGER_EVENT_BEFORE_CONTENT') walk(s.adSlotRenderer.fulfillmentContent);
+  }
+  return Math.min(wait, 40);
+}
+
+async function tvSamsungStreaming(id) {
+  const cfg = remoteConfig();
+  const version = cfg.tvClientVersion || '5.20260707';
+  const ua = tvUserAgent();
+  const sts = await signatureTimestamp(await playerId()).catch(() => null);
+  const body = {
+    context: {
+      client: {
+        clientName: 'TVHTML5', clientVersion: version, deviceMake: 'Samsung', deviceModel: 'UKS9800',
+        userAgent: ua, osName: 'Tizen', osVersion: '2.4.0', hl: 'es', gl: 'PE',
+        visitorData: yt.session.context.client.visitorData,
+      },
+      user: { lockedSafetyMode: false },
+    },
+    videoId: id, cpn: rnd(16), contentCheckOk: true, racyCheckOk: true,
+    playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS', ...(sts ? { signatureTimestamp: sts } : {}) } },
+  };
+  const t0 = Date.now();
+  const r = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', 'x-youtube-client-name': '7', 'x-youtube-client-version': version,
+      'x-goog-visitor-id': yt.session.context.client.visitorData || '', 'x-vt-ua': ua,
+    },
+    body: JSON.stringify(body),
+  });
   const j = await r.json();
+  const sd = streamingFrom(j);
+  const wait = adWaitSeconds(j);
+  if (wait > 0) {
+    const left = wait * 1000 - (Date.now() - t0) + 500;
+    if (left > 0) { log(`TV: YouTube pide esperar ${Math.ceil(left / 1000)} s antes de entregar el video`); await new Promise((res) => setTimeout(res, left)); }
+  }
+  return sd;
+}
+
+/** Convierte la respuesta del reproductor de YouTube al formato que usa buildDash. */
+function streamingFrom(j) {
   const st = j?.playabilityStatus?.status;
   if (st && st !== 'OK') throw new Error(j.playabilityStatus.reason || st);
   const sd = j?.streamingData;
@@ -553,7 +628,8 @@ async function decipherFormats(list) {
 
 async function buildDash(sd, seconds, pot) {
   const player = yt.session.player;
-  const fmts = (sd.adaptive_formats || []).filter((f) => f.init_range && f.index_range && f.mime_type);
+  // Desde que YouTube usa SABR, algunos clientes mandan formatos SIN enlace: esos no sirven
+  const fmts = (sd.adaptive_formats || []).filter((f) => f.init_range && f.index_range && f.mime_type && (f.url || f.signature_cipher || f.cipher));
   const video = fmts.filter((f) => f.has_video && /avc1|vp9|vp09/.test(f.mime_type) && !/av01/.test(f.mime_type));
   let audio = fmts.filter((f) => f.has_audio && !f.has_video && !f.is_drc);
   const def = audio.filter((f) => !f.audio_track || f.audio_track.audio_is_default);
@@ -608,12 +684,12 @@ async function buildDash(sd, seconds, pot) {
  * Busca una forma de reproducir el video probando varios "clientes" de YouTube
  * (como hace la app de Android). Devuelve la fuente para el reproductor.
  */
-let preferred = Math.min(4, Number(localStorage.getItem('vt_client7') || 0) || 0);
+let preferred = Math.min(5, Number(localStorage.getItem('vt_client8') || 0) || 0);
 /** El cliente que reprodujo bien queda primero para los siguientes videos. */
 export function rememberClient(index) {
   if (index == null || index === preferred) return;
   preferred = index;
-  try { localStorage.setItem('vt_client7', String(index)); } catch {}
+  try { localStorage.setItem('vt_client8', String(index)); } catch {}
   log('cliente preferido ahora', index);
 }
 
@@ -621,24 +697,25 @@ export async function playable(id, seconds, attempt = 0) {
   await init();
   // ANDROID_VR e iOS se cortan a los pocos segundos en conexiones normales: solo clientes web
   // MWEB con el token ligado al video o a la sesión (YouTube cambia cuál pide); luego TV y WEB
-  const base = ['VISIONOS:none', 'MWEB:video', 'MWEB:sesion', 'TV:video', 'WEB:video'];
+  // Como yt-dlp (dic-2026): Smart TV Samsung y visionOS primero
+  const base = ['TVS:none', 'VISIONOS:none', 'MWEB:video', 'MWEB:sesion', 'TV:video', 'WEB:video'];
   const order = [base[preferred], ...base.filter((_, i) => i !== preferred)];
   const errors = [];
   for (const entry of order.slice(attempt)) {
     const [client, binding] = entry.split(':');
-    if (client === 'VISIONOS') {
+    if (client === 'VISIONOS' || client === 'TVS') {
       try {
-        const sd = await visionOsStreaming(id);
+        const sd = client === 'TVS' ? await tvSamsungStreaming(id) : await visionOsStreaming(id);
         if (sd.live && (sd.hls_manifest_url || sd.dash_manifest_url)) {
           log('reproduciendo con', entry, '(en vivo)');
           return { src: sd.hls_manifest_url || sd.dash_manifest_url, live: true, captions: sd.captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry };
         }
         const dash = await buildDash(sd, seconds || sd.seconds, null);
         if (dash) { log('reproduciendo con', entry); return { src: dash, captions: sd.captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry }; }
-        errors.push('VISIONOS: sin formatos');
+        errors.push(client + ': sin formatos');
       } catch (e) {
-        errors.push('VISIONOS: ' + e.message);
-        log('cliente VISIONOS falló:', e.message);
+        errors.push(client + ': ' + e.message);
+        log('cliente ' + client + ' falló:', e.message);
       }
       continue;
     }

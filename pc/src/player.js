@@ -110,6 +110,13 @@ export function createPlayer(host, opts = {}) {
     url.searchParams.set('rn', String(++rn));
     url.searchParams.set('alr', 'yes');
     req.uris = [url.toString()];
+    if (url.searchParams.get('c') === 'TVHTML5') {
+      // Enlaces del cliente Smart TV: por GET y con el navegador de la TV
+      req.method = 'GET';
+      req.body = null;
+      req.headers['X-VT-UA'] = YT.tvUserAgent();
+      return;
+    }
     req.method = 'POST';
     req.body = new Uint8Array([0x78, 0]).buffer;
   });

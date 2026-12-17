@@ -547,6 +547,8 @@ async function openWatch(v, list) {
     url.searchParams.set('rn', String(++rn));
     url.searchParams.set('alr', 'yes');
     req.uris = [url.toString()];
+    // Enlaces del cliente Smart TV: por GET (la TV ya se identifica como TV)
+    if (url.searchParams.get('c') === 'TVHTML5') { req.method = 'GET'; req.body = null; return; }
     req.method = 'POST';
     req.body = new Uint8Array([0x78, 0]).buffer;
   });

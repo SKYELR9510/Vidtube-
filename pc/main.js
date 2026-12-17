@@ -187,6 +187,8 @@ ipcMain.handle('net-fetch', async (e, req) => {
     if (!real) continue;
     delete h[k];
     if (okIptv) h[real] = v;
+    // YouTube: solo el navegador (para pedir como Smart TV, igual que yt-dlp)
+    else if (okYt && real === 'User-Agent') h[real] = v;
   }
   if (body != null && typeof body !== 'string' && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body)) return { error: 'contenido inválido' };
   const ac = new AbortController();

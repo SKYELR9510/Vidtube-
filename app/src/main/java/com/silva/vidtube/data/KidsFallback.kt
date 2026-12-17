@@ -136,7 +136,10 @@ object KidsFallback {
         if (resp.responseCode() != 200) {
             throw ContentNotAvailableException("Plan B (TV): YouTube respondió HTTP ${resp.responseCode()}")
         }
+        val answeredAt = System.currentTimeMillis()
         val json = JSONObject(resp.responseBody() ?: throw ContentNotAvailableException("Plan B (TV): respuesta vacía"))
+        // YouTube bloquea los enlaces de la TV mientras duraría su anuncio inicial
+        val readyAt = answeredAt + (adWaitSeconds(json) * 1000).toLong()
 
         val playability = json.optJSONObject("playabilityStatus")
         val status = playability?.optString("status").orEmpty()
@@ -294,7 +297,7 @@ object KidsFallback {
         // La TV recibe los enlaces con un tiempo de espera (YouTube los rechaza con 403 durante
         // unos segundos, el lugar de su anuncio). Esperamos a que estén listos antes de reproducir.
         (audios.firstOrNull()?.content ?: videoOnly.firstOrNull()?.content ?: videos.firstOrNull()?.content)
-            ?.let { waitUntilReady(it) }
+            ?.let { waitUntilReady(it, readyAt) }
         info.videoStreams = videos
         info.videoOnlyStreams = videoOnly
         info.audioStreams = audios
@@ -305,11 +308,58 @@ object KidsFallback {
     }
 
     /**
+     * Segundos que YouTube bloquea los enlaces de la TV (el lugar del anuncio previo), como lo
+     * calcula yt-dlp: duración del anuncio o el momento en que se puede saltar. Máximo 40 s.
+     */
+    fun adWaitSeconds(json: JSONObject): Double {
+        var wait = 0.0
+        fun visit(r: JSONObject?) {
+            if (r == null) return
+            val skip = r.optDouble("skipOffsetMilliseconds", Double.NaN)
+            val secs = if (!skip.isNaN() && skip > 0) skip / 1000.0
+            else Regex("""(?:^|&)length_seconds=(\d+)""").find(r.optString("playerVars"))
+                ?.groupValues?.get(1)?.toDoubleOrNull() ?: return
+            wait = maxOf(wait, secs)
+        }
+        fun walk(n: Any?) {
+            when (n) {
+                is JSONObject -> {
+                    n.optJSONObject("instreamVideoAdRenderer")?.let { visit(it) }
+                    n.keys().forEach { walk(n.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until n.length()) walk(n.opt(i))
+            }
+        }
+        json.optJSONArray("adPlacements")?.let { a ->
+            for (i in 0 until a.length()) {
+                val r = a.optJSONObject(i)?.optJSONObject("adPlacementRenderer") ?: continue
+                if (r.optJSONObject("config")?.optJSONObject("adPlacementConfig")?.optString("kind") == "AD_PLACEMENT_KIND_START") {
+                    visit(r.optJSONObject("renderer")?.optJSONObject("instreamVideoAdRenderer"))
+                }
+            }
+        }
+        json.optJSONArray("adSlots")?.let { a ->
+            for (i in 0 until a.length()) {
+                val r = a.optJSONObject(i)?.optJSONObject("adSlotRenderer") ?: continue
+                if (r.optJSONObject("adSlotMetadata")?.optString("triggerEvent") == "SLOT_TRIGGER_EVENT_BEFORE_CONTENT") {
+                    walk(r.opt("fulfillmentContent"))
+                }
+            }
+        }
+        return minOf(wait, 40.0)
+    }
+
+    /**
      * Pide 1 byte del enlace: si YouTube responde 403 (todavía no está disponible), reintenta
      * cada 0,7 s hasta 8 s. Si el enlace ya está listo, cuesta una sola consulta pequeña.
      */
-    private fun waitUntilReady(url: String) {
+    private fun waitUntilReady(url: String, readyAt: Long) {
         val client = DownloaderImpl.getInstance().client
+        val early = readyAt - System.currentTimeMillis()
+        if (early > 0) {
+            Log.i(TAG, "YouTube pide esperar ${early / 1000} s antes de entregar el video")
+            Thread.sleep(early + 300)
+        }
         val deadline = System.currentTimeMillis() + 8_000
         var tries = 0
         while (true) {
