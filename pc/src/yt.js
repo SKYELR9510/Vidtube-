@@ -415,7 +415,11 @@ export async function channelLatest(id, max = 6) {
 const detailsMemo = memo(12, 20 * 60_000);
 export const details = (id) => detailsMemo(id, () => loadDetails(id));
 /** Prepara la ficha de un video sin esperar el resultado (al pasar el mouse por encima). */
-export const warm = (id) => { details(id).catch(() => {}); };
+export const warm = (id) => {
+  details(id).catch(() => {});
+  // Deja corriendo el pedido como Smart TV: si haces clic, la espera de YouTube ya pasó
+  init().then(() => tvsFetch(id)).catch(() => {});
+};
 
 async function loadDetails(id) {
   await init();
@@ -526,6 +530,21 @@ export function adWaitSeconds(j) {
   return Math.min(wait, 40);
 }
 
+/**
+ * Pedidos como Smart TV ya hechos (al pasar el mouse o el control por un video). YouTube cuenta
+ * la espera desde que respondió, así que cuando haces clic normalmente ya pasó.
+ */
+const tvsCache = new Map(); // id → { at, p }
+function tvsFetch(id) {
+  const c = tvsCache.get(id);
+  if (c && Date.now() - c.at < 30 * 60e3) return c.p;
+  const p = tvSamsungStreaming(id);
+  p.catch(() => tvsCache.delete(id));
+  tvsCache.set(id, { at: Date.now(), p });
+  if (tvsCache.size > 30) tvsCache.delete(tvsCache.keys().next().value);
+  return p;
+}
+
 async function tvSamsungStreaming(id) {
   const cfg = remoteConfig();
   const version = cfg.tvClientVersion || '5.20260707';
@@ -554,11 +573,7 @@ async function tvSamsungStreaming(id) {
   });
   const j = await r.json();
   const sd = streamingFrom(j);
-  const wait = adWaitSeconds(j);
-  if (wait > 0) {
-    const left = wait * 1000 - (Date.now() - t0) + 500;
-    if (left > 0) { log(`TV: YouTube pide esperar ${Math.ceil(left / 1000)} s antes de entregar el video`); await new Promise((res) => setTimeout(res, left)); }
-  }
+  sd.readyAt = t0 + adWaitSeconds(j) * 1000 + 300;
   return sd;
 }
 
@@ -700,12 +715,16 @@ export async function playable(id, seconds, attempt = 0) {
   // Como yt-dlp (dic-2026): Smart TV Samsung y visionOS primero
   const base = ['TVS:none', 'VISIONOS:none', 'MWEB:video', 'MWEB:sesion', 'TV:video', 'WEB:video'];
   const order = [base[preferred], ...base.filter((_, i) => i !== preferred)];
+  // El pedido como Smart TV arranca ya, en paralelo: si otro cliente falla, su espera ya corrió
+  if (!attempt) tvsFetch(id).catch(() => {});
   const errors = [];
   for (const entry of order.slice(attempt)) {
     const [client, binding] = entry.split(':');
     if (client === 'VISIONOS' || client === 'TVS') {
       try {
-        const sd = client === 'TVS' ? await tvSamsungStreaming(id) : await visionOsStreaming(id);
+        const sd = client === 'TVS' ? await tvsFetch(id) : await visionOsStreaming(id);
+        const left = (sd.readyAt || 0) - Date.now();
+        if (left > 0) { log(`TV: YouTube pide esperar ${Math.ceil(left / 1000)} s más`); await new Promise((res) => setTimeout(res, left)); }
         if (sd.live && (sd.hls_manifest_url || sd.dash_manifest_url)) {
           log('reproduciendo con', entry, '(en vivo)');
           return { src: sd.hls_manifest_url || sd.dash_manifest_url, live: true, captions: sd.captions, index: base.indexOf(entry), pos: order.indexOf(entry), client: entry };
