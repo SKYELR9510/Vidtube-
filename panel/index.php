@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/cuentas_lib.php';
 
 // Panel de Vidtube: películas, series y canales de TV con sus enlaces.
 header('X-Frame-Options: DENY');
@@ -169,6 +170,57 @@ if (logged_in() && $_SERVER['REQUEST_METHOD'] === 'POST' && $action !== '') {
                 flash('ok', 'Canal borrado.');
                 $back = 'view=channels';
                 break;
+            case 'user_add': {
+                accounts_schema($pdo);
+                $u = clean_username((string)($_POST['username'] ?? ''));
+                $p = (string)($_POST['password'] ?? '');
+                if ($u === null) { flash('bad', 'Usuario: 3 a 30 caracteres (minúsculas, números, punto, guion o guion bajo).'); }
+                elseif ($prob = password_problem($p)) { flash('bad', $prob); }
+                else {
+                    $st = $pdo->prepare('SELECT 1 FROM vt_users WHERE username = ?');
+                    $st->execute([$u]);
+                    if ($st->fetchColumn()) flash('bad', 'Ese usuario ya existe.');
+                    else { create_user($pdo, $u, $p); flash('ok', "Cuenta «$u» creada. Entrégale el usuario y la contraseña."); }
+                }
+                $back = 'view=users';
+                break;
+            }
+            case 'user_pass': {
+                accounts_schema($pdo);
+                $p = (string)($_POST['password'] ?? '');
+                if ($prob = password_problem($p)) { flash('bad', $prob); }
+                else {
+                    $id = (int)$_POST['id'];
+                    $pdo->prepare('UPDATE vt_users SET pass_hash = ? WHERE id = ?')->execute([password_hash($p, PASSWORD_DEFAULT), $id]);
+                    $pdo->prepare('DELETE FROM vt_sessions WHERE user_id = ?')->execute([$id]);
+                    flash('ok', 'Contraseña cambiada. Se cerraron sus sesiones: tendrá que entrar de nuevo con la nueva.');
+                }
+                $back = 'view=users';
+                break;
+            }
+            case 'user_signout': {
+                accounts_schema($pdo);
+                $pdo->prepare('DELETE FROM vt_sessions WHERE user_id = ?')->execute([(int)$_POST['id']]);
+                flash('ok', 'Sesiones cerradas. Sus datos siguen guardados.');
+                $back = 'view=users';
+                break;
+            }
+            case 'user_toggle': {
+                accounts_schema($pdo);
+                $pdo->prepare('UPDATE vt_users SET disabled = 1 - disabled WHERE id = ?')->execute([(int)$_POST['id']]);
+                $pdo->prepare('DELETE FROM vt_sessions WHERE user_id = ? AND (SELECT disabled FROM vt_users WHERE id = ?) = 1')
+                    ->execute([(int)$_POST['id'], (int)$_POST['id']]);
+                flash('ok', 'Cuenta actualizada.');
+                $back = 'view=users';
+                break;
+            }
+            case 'user_delete': {
+                accounts_schema($pdo);
+                delete_user($pdo, (int)$_POST['id']);
+                flash('ok', 'Cuenta y datos borrados.');
+                $back = 'view=users';
+                break;
+            }
             case 'ch_check':
                 $st = $pdo->prepare('SELECT url FROM vt_channels WHERE id = ?');
                 $st->execute([(int)$_POST['id']]);
@@ -211,6 +263,7 @@ function icon(string $n): string {
         'plus' => '<path d="M12 5v14M5 12h14"/>',
         'search' => '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
         'link' => '<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/>',
+        'user' => '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/>',
         'logout' => '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
     ][$n] ?? '';
     return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $p . '</svg>';
@@ -234,6 +287,13 @@ if (logged_in()) {
         $data['movies'] = array_filter($titles, function ($t) { return $t['kind'] === 'movie'; });
         $data['series'] = array_filter($titles, function ($t) { return $t['kind'] === 'tv'; });
         $data['channels'] = $pdo->query('SELECT * FROM vt_channels ORDER BY position, name')->fetchAll();
+        if ($view === 'users') {
+            accounts_schema($pdo);
+            $data['users'] = $pdo->query('SELECT u.id, u.username, u.created_at, u.last_seen, u.disabled,
+                (SELECT COUNT(*) FROM vt_sync s WHERE s.user_id = u.id AND s.deleted = 0) AS items,
+                (SELECT COUNT(*) FROM vt_sessions x WHERE x.user_id = u.id) AS sessions
+                FROM vt_users u ORDER BY u.username')->fetchAll();
+        }
     } catch (Throwable $e) {
         $fatal = $e->getMessage();
     }
@@ -280,7 +340,7 @@ $tmdbReady = trim((string)($c['tmdb_token'] ?? '')) !== '';
     <nav>
       <?php foreach ([
           ['home', 'home', 'Resumen'], ['movies', 'movie', 'Películas'], ['series', 'tv', 'Series'],
-          ['channels', 'live', 'Canales de TV'], ['add', 'plus', 'Agregar'], ['diag', 'check', 'Diagnóstico'],
+          ['channels', 'live', 'Canales de TV'], ['users', 'user', 'Usuarios'], ['add', 'plus', 'Agregar'], ['diag', 'check', 'Diagnóstico'],
       ] as [$v, $ic, $label]): ?>
         <a href="?view=<?= $v ?>" class="<?= ($view === $v || ($view === 'title' && $v === ((($_GET['kind'] ?? '') === 'tv') ? 'series' : 'movies'))) ? 'on' : '' ?>"><?= icon($ic) ?><span><?= $label ?></span></a>
       <?php endforeach; ?>
@@ -486,6 +546,40 @@ $tmdbReady = trim((string)($c['tmdb_token'] ?? '')) !== '';
         </div>
       <?php endforeach; ?></div>
     <?php endif; ?>
+
+<?php elseif ($view === 'users' && !$fatal): ?>
+    <header class="top"><h1>Usuarios <span class="count"><?= count($data['users'] ?? []) ?></span></h1></header>
+    <p class="muted">Cada usuario tiene su propia cuenta en Vidtube: su historial, suscripciones y lista se guardan aquí y se sincronizan entre su celular, PC y TV.
+      Registro desde la app: <b><?= !empty($c['allow_signup']) ? 'abierto (cualquiera puede crear una cuenta)' : 'cerrado (solo tú creas las cuentas)' ?></b>
+      — se cambia con <code>allow_signup</code> en config.php.</p>
+    <div class="card">
+      <h3>Nueva cuenta</h3>
+      <?= form_open('user_add', $token, 'view=users', 'chan') ?>
+        <input type="text" name="username" placeholder="Usuario (ej. carlos)" maxlength="30" autocomplete="off" autocapitalize="none" required>
+        <input type="text" name="password" placeholder="Contraseña (mínimo 8 caracteres)" autocomplete="off" required>
+        <button class="btn"><?= icon('plus') ?>Crear cuenta</button>
+      </form>
+    </div>
+    <?php if (empty($data['users'])): ?>
+      <div class="empty card"><p>Todavía no hay cuentas.</p></div>
+    <?php else: foreach ($data['users'] as $u): ?>
+      <div class="card">
+        <h3><?= h($u['username']) ?><?= (int)$u['disabled'] ? ' <span class="muted">· desactivada</span>' : '' ?></h3>
+        <p class="muted small">Creada <?= h(substr((string)$u['created_at'], 0, 10)) ?> ·
+          Último uso <?= $u['last_seen'] ? h($u['last_seen']) . ' UTC' : 'nunca' ?> ·
+          <?= (int)$u['items'] ?> elementos guardados · <?= (int)$u['sessions'] ?> dispositivos con sesión</p>
+        <?= form_open('user_pass', $token, 'view=users', 'chan') ?>
+          <input type="hidden" name="id" value="<?= (int)$u['id'] ?>">
+          <input type="text" name="password" placeholder="Nueva contraseña (mínimo 8)" autocomplete="off" required>
+          <button class="btn ghost">Cambiar contraseña</button>
+        </form>
+        <div class="row2">
+          <?= form_open('user_signout', $token, 'view=users') ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>"><button class="btn ghost">Cerrar sus sesiones</button></form>
+          <?= form_open('user_toggle', $token, 'view=users') ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>"><button class="btn ghost"><?= (int)$u['disabled'] ? 'Activar' : 'Desactivar' ?></button></form>
+          <?= form_open('user_delete', $token, 'view=users', 'confirm-delete') ?><input type="hidden" name="id" value="<?= (int)$u['id'] ?>"><button class="btn danger">Borrar cuenta y datos</button></form>
+        </div>
+      </div>
+    <?php endforeach; endif; ?>
 
 <?php elseif ($view === 'diag'): ?>
     <header class="top"><h1>Diagnóstico</h1></header>

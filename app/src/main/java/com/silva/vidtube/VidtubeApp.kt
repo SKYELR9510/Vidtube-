@@ -43,6 +43,8 @@ class VidtubeApp : Application() {
         com.silva.vidtube.data.Tmdb.init(this)
         com.silva.vidtube.data.UserLinks.init(this)
         com.silva.vidtube.data.PanelLinks.init(this)
+        com.silva.vidtube.data.Account.init(this)
+        com.silva.vidtube.data.Sync.init(this)
         // Enlaces del panel web: se actualizan al abrir la app
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO).launch {
             com.silva.vidtube.data.PanelLinks.refresh()

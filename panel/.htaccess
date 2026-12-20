@@ -4,7 +4,7 @@ RewriteCond %{HTTPS} !=on
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
 # Nadie puede abrir la configuración, la librería ni bases locales
-<FilesMatch "^(config\.php|config\.example\.php|lib\.php|.*\.sqlite|README\.md|\.schema-.*)$">
+<FilesMatch "^(config\.php|config\.example\.php|lib\.php|cuentas_lib\.php|.*\.sqlite|README\.md|\.schema-.*)$">
     Require all denied
 </FilesMatch>
 
@@ -12,3 +12,7 @@ Options -Indexes
 Header always set X-Content-Type-Options "nosniff"
 Header always set X-Frame-Options "DENY"
 Header always set Referrer-Policy "no-referrer"
+
+# Algunos hostings no pasan la cabecera Authorization a PHP
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

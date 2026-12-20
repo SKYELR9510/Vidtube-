@@ -45,10 +45,18 @@ Una sola marca y tres apps, cada una con su propia interfaz para su dispositivo.
 
 ## Cuentas y datos
 
-- No hay cuentas ni inicio de sesión: los datos se guardan en cada dispositivo.
+- Sin cuenta (por defecto): los datos se guardan en cada dispositivo.
   - PC y TV: `localStorage`.
   - Android: `SharedPreferences`.
-- No hay sincronización entre dispositivos.
+- **Cuenta de Vidtube (opcional, solo Android por ahora):** usuario y contraseña propios, guardados en el panel del dueño
+  (`panel/cuenta.php`). No usa cuenta de Google. Sincroniza suscripciones, historial, Ver más tarde, 👍/👎, posiciones,
+  búsquedas y velocidad por canal; sirve también para recuperar todo si se pierde el dispositivo.
+  - La app sigue funcionando sin internet: guarda en el dispositivo y envía/recibe cuando puede (al abrir, 15 s después de
+    un cambio, al salir de la app y cada 5 minutos).
+  - Cada elemento tiene tipo, clave y hora; gana el cambio más reciente, y lo borrado se anota como «lápida».
+    La lógica de mezcla está en `SyncCore.kt` (con pruebas en `SyncCoreTest.kt`); la red en `Sync.kt` y `Account.kt`.
+  - Si «Guardar historial» está apagado, el historial no se envía ni se recibe.
+- PC y TV: pendientes de conectar a la misma cuenta.
 - No hay notificaciones en ninguna de las tres apps, por eso no se muestra la campana.
 - Al actualizar la app se conservan los datos:
   - El instalador de PC no borra la carpeta de datos de Electron.

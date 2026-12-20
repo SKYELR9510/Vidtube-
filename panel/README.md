@@ -20,6 +20,24 @@ y los muestra en cada ficha («Tus enlaces → Del panel») y en la fila «En tu
 
 La tabla `vt_links` se crea sola la primera vez.
 
+## Cuentas y sincronización (opcional)
+
+Con esto cada persona tiene su usuario y contraseña de Vidtube, y su historial, suscripciones, «Ver más tarde»,
+👍/👎, dónde se quedó en cada video y búsquedas son los mismos en todos sus dispositivos. Si pierde el celular,
+entra en otro y lo recupera todo.
+
+1. **Sube** (o reemplaza) estos archivos en la carpeta del panel: `cuenta.php`, `cuentas_lib.php`, `index.php`, `lib.php`, `.htaccess`.
+2. **config.php:** agrega `'allow_signup' => false,` (ver `config.example.php`).
+   - `false`: solo tú creas las cuentas, desde el panel → **Usuarios**.
+   - `true`: cualquiera con la app puede crearse una cuenta desde Configuración → Cuenta.
+3. Las tablas (`vt_users`, `vt_sessions`, `vt_sync`, `vt_fails`) se crean solas la primera vez.
+4. En el panel → **Usuarios** creas cuentas, cambias contraseñas, cierras sesiones, desactivas o borras cuentas.
+   Si alguien olvida su contraseña, se la cambias ahí (no hay correo de recuperación).
+
+Detalles: las contraseñas se guardan cifradas (bcrypt); cada dispositivo recibe una sesión propia que puedes cerrar;
+8 intentos fallidos bloquean ese usuario 15 minutos; la app usa la misma `api_key` para hablar con el panel.
+El historial de cada persona queda en tu servidor: avísales y deja que borren su cuenta desde la app si quieren.
+
 ## Seguridad
 - Solo HTTPS; `config.php` y `lib.php` no se pueden abrir desde el navegador (`.htaccess`).
 - Contraseña con hash, 5 intentos fallidos = 10 minutos de espera, protección CSRF en todos los formularios.

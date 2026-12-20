@@ -59,6 +59,15 @@ object PlaybackPrefs {
         prefs?.edit()?.putString("speeds", o.toString())?.apply()
     }
 
+    /** Reemplaza todas las velocidades por canal (viene de la sincronización). */
+    fun replaceSpeeds(m: Map<String, Float>) {
+        if (m == _speeds.value) return
+        _speeds.value = m
+        val o = JSONObject()
+        m.forEach { (k, v) -> o.put(k, v.toDouble()) }
+        prefs?.edit()?.putString("speeds", o.toString())?.apply()
+    }
+
     fun setSkipSilence(v: Boolean) {
         _skipSilence.value = v
         prefs?.edit()?.putBoolean("skip_silence", v)?.apply()

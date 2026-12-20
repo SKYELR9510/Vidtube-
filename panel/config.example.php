@@ -18,6 +18,11 @@ return [
     // La misma clave se pone en Vidtube → Configuración → Panel de enlaces.
     'api_key' => 'CAMBIA_ESTO_POR_UNA_CLAVE_LARGA_Y_SECRETA',
 
+    // Cuentas de Vidtube (sincronización entre dispositivos).
+    // false = solo tú creas las cuentas desde el panel (recomendado mientras pruebas).
+    // true  = cualquiera con la app puede crearse una cuenta.
+    'allow_signup' => false,
+
     // Token de lectura de TMDB (el mismo de la app), para buscar películas y series en el panel.
     'tmdb_token' => '',
 ];

@@ -378,6 +378,55 @@ object Library {
             .apply()
     }
 
+    // ---------- Sincronización de cuenta ----------
+
+    /** Lo personal tal como está ahora (para compararlo con lo ya sincronizado). */
+    suspend fun syncSnapshot(): SyncCore.Local {
+        awaitLoaded()
+        return SyncCore.Local(
+            subs = _subscriptions.value, hist = _history.value, later = _watchLater.value, liked = _liked.value,
+            disliked = _disliked.value, positions = synchronized(positions) { LinkedHashMap(positions) },
+            searches = _searches.value, speeds = PlaybackPrefs.speeds.value,
+        )
+    }
+
+    /** Pone lo mezclado de la sincronización (solo toca y guarda lo que cambió). */
+    fun applySync(l: SyncCore.Local) {
+        ensureLoaded()
+        if (_subscriptions.value != l.subs) {
+            _subscriptions.value = l.subs
+            persist(prefs, "subscriptions") { JSONArray().apply { l.subs.forEach { put(it.toJson()) } }.toString() }
+        }
+        if (_history.value != l.hist) { _history.value = l.hist; writeVideos("history", l.hist) }
+        if (_watchLater.value != l.later) { _watchLater.value = l.later; writeVideos("watch_later", l.later) }
+        if (_liked.value != l.liked) { _liked.value = l.liked; writeVideos("liked", l.liked) }
+        if (_disliked.value != l.disliked) {
+            _disliked.value = l.disliked
+            persist(prefs, "disliked") { JSONArray().apply { l.disliked.forEach { put(it) } }.toString() }
+        }
+        if (_searches.value != l.searches) {
+            _searches.value = l.searches
+            persist(prefs, "searches") { JSONArray().apply { l.searches.forEach { put(it) } }.toString() }
+        }
+        val posChanged = synchronized(positions) {
+            if (positions == l.positions) false else { positions.clear(); positions.putAll(l.positions); true }
+        }
+        if (posChanged) {
+            val snap = LinkedHashMap(l.positions)
+            persist(posPrefs, "positions") { JSONObject().apply { snap.forEach { (k, v) -> put(k, v) } }.toString() }
+        }
+        PlaybackPrefs.replaceSpeeds(l.speeds)
+    }
+
+    /** Borra lo personal de este dispositivo (al cambiar de cuenta o cerrar sesión borrando datos). */
+    fun clearLocal() {
+        ensureLoaded()
+        applySync(SyncCore.Local())
+        recommendationBatches = emptyList()
+        persist(prefs, "recommendations") { "[]" }
+        flushNow()
+    }
+
     private fun readArray(key: String): List<JSONObject> = runCatching {
         val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
         (0 until arr.length()).map { arr.getJSONObject(it) }

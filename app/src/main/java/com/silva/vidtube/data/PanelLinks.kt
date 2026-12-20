@@ -96,6 +96,15 @@ object PanelLinks {
         return if (clean.endsWith("api.php")) clean else "$clean/api.php"
     }
 
+    /** Dirección de cuenta.php (cuentas y sincronización) en el mismo panel; null si no hay panel https. */
+    fun accountEndpoint(action: String): String? {
+        val api = apiUrl(url()) ?: return null
+        return api.removeSuffix("api.php") + "cuenta.php?a=" + URLEncoder.encode(action, "UTF-8")
+    }
+
+    /** La clave general de la app (la misma de los enlaces). */
+    fun accountKey(): String = key()
+
     /** Descarga los enlaces del panel (como mucho una vez cada 2 minutos, salvo force). */
     suspend fun refresh(force: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         if (!isConfigured()) { _status.value = null; return@withContext false }

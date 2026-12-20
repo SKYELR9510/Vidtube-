@@ -121,6 +121,8 @@ class MainActivity : ComponentActivity() {
         NowPlaying.saveCurrentPosition()
         // Lo que quedó pendiente de guardar se escribe ya (por si Android cierra la app)
         Library.flushNow()
+        // Cuenta: al salir de la app se envía lo último (y se trae lo de los otros dispositivos)
+        com.silva.vidtube.data.Sync.requestSync(1_500)
         // Los Shorts no suenan en segundo plano
         if (PlayerHolder.shortsMode && !isChangingConfigurations) PlayerHolder.playerOrNull?.pause()
         val keepPlaying = Library.settings.value.backgroundPlay || isInPictureInPictureMode
