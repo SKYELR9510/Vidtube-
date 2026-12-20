@@ -31,7 +31,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWin) return;
+    // Si por algo quedó abierta sin ventana, se vuelve a crear en vez de no hacer nada
+    if (!mainWin || mainWin.isDestroyed()) {
+      if (app.isReady()) createWindow();
+      return;
+    }
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show();
     mainWin.focus();
@@ -68,7 +72,13 @@ function createWindow() {
     },
   });
   mainWin = win;
-  win.on('closed', () => { if (mainWin === win) mainWin = null; });
+  win.on('closed', () => {
+    if (mainWin === win) mainWin = null;
+    // Al cerrar la ventana principal se cierra TODA la app, incluidas las ventanas invisibles
+    // (token anti-bot y descifrador). Si quedaban abiertas, Vidtube seguía corriendo escondida
+    // y al volver a abrirla no aparecía nada.
+    app.quit();
+  });
   win.removeMenu();
   win.loadFile(path.join(__dirname, 'index.html'), { query: { v: app.getVersion() } });
   // Links externos (descargar actualización, etc.): solo https de sitios conocidos, en el navegador
