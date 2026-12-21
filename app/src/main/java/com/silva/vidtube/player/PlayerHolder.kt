@@ -55,7 +55,7 @@ object PlayerHolder {
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessorChain(
-                        com.google.android.exoplayer2.audio.DefaultAudioProcessorChain(
+                        com.google.android.exoplayer2.audio.DefaultAudioSink.DefaultAudioProcessorChain(
                             arrayOf<com.google.android.exoplayer2.audio.AudioProcessor>(
                                 com.google.android.exoplayer2.audio.TeeAudioProcessor(SilenceWatch)
                             ),
