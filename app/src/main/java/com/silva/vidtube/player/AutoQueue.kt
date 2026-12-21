@@ -63,7 +63,7 @@ object AutoQueue {
         val added = fresh.take(take)
         _items.value = list + added.map { Entry(it, mine = false) }
         // Los mixes y conciertos se revisan: si tienen partes silenciadas, salen de la cola
-        com.silva.vidtube.data.AudioCheck.enqueue(added)
+        com.silva.vidtube.data.AudioCheck.enqueue(added, first = true)
     }
 
     private val noise = setOf(

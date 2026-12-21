@@ -73,17 +73,22 @@ fun FeedList(
     // «No me interesa» / «No recomendar este canal» (solo en el Inicio)
     val hidden by com.silva.vidtube.data.HomePrefs.hidden.collectAsState()
     val blocked by com.silva.vidtube.data.HomePrefs.blocked.collectAsState()
-    // Mixes y conciertos con el audio cortado por derechos: se revisan en segundo plano y se ocultan
+    // Mixes y conciertos con el audio cortado por derechos: se revisan en segundo plano y se
+    // ocultan en todas las listas. En el Inicio, un mix largo aparece recién cuando se revisó.
     val mutedAudio by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
+    val clearedAudio by com.silva.vidtube.data.AudioCheck.cleared.collectAsState()
     /** Lo que se acaba de quitar: deja un aviso con «Deshacer» en su lugar. */
     val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, home != null, filterKey) {
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, clearedAudio, home != null, filterKey) {
         val base = items.drop(skip)
-        val allowed = if (home == null) base
+        val allowed = if (home == null) base.filter { e -> e !is FeedEntry.Video || e.video.url !in mutedAudio }
         else base.filter { e ->
-            e !is FeedEntry.Video || e.key in justRemoved || com.silva.vidtube.data.HomePrefs.allowed(e.video, hidden, blocked)
+            e !is FeedEntry.Video || e.key in justRemoved || (
+                com.silva.vidtube.data.HomePrefs.allowed(e.video, hidden, blocked) &&
+                    com.silva.vidtube.data.AudioCheck.ready(e.video, mutedAudio, clearedAudio)
+                )
         }
         if (filter != null) allowed.filter(filter) else allowed
     }
@@ -97,10 +102,12 @@ fun FeedList(
             }
         }
     }
-    if (home != null) {
-        LaunchedEffect(shown) {
-            com.silva.vidtube.data.AudioCheck.enqueue(shown.filterIsInstance<FeedEntry.Video>().take(40).map { it.video })
-        }
+    // Se revisan los de la lista (también los que el Inicio aún no muestra por estar sin revisar)
+    LaunchedEffect(items, skip) {
+        com.silva.vidtube.data.AudioCheck.enqueue(
+            items.drop(skip).filterIsInstance<FeedEntry.Video>().take(40).map { it.video },
+            first = true,
+        )
     }
     val rows = androidx.compose.runtime.remember(shown, columns) { if (columns > 1) feedRows(shown, columns) else emptyList() }
     val shortsAt = if (columns <= 1) 5 else 2

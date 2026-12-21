@@ -94,6 +94,17 @@ class AudioCheckTest {
     }
 
     @org.junit.Test
+    fun mixSinRevisarNoSeMuestraEnElInicio() {
+        val ac = com.silva.vidtube.data.AudioCheck
+        val mix = v("MIX CUMBIA SUREÑA 2025 | DJ Monteza", 56)
+        val normal = v("Documental de la Amazonía", 60)
+        org.junit.Assert.assertFalse(ac.ready(mix, emptySet(), emptySet()))           // aún sin revisar
+        org.junit.Assert.assertTrue(ac.ready(mix, emptySet(), setOf(mix.url)))         // revisado y limpio
+        org.junit.Assert.assertFalse(ac.ready(mix, setOf(mix.url), setOf(mix.url)))    // con partes calladas
+        org.junit.Assert.assertTrue(ac.ready(normal, emptySet(), emptySet()))          // no es un mix: siempre
+    }
+
+    @org.junit.Test
     fun silencioDigitalEnCualquierPunto() {
         val ac = com.silva.vidtube.data.AudioCheck
         val pts = ac.points(3_600_000_000L)

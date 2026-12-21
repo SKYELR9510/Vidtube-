@@ -412,13 +412,26 @@ fun VideoScreen(
     }
 }
 
+/**
+ * Sugeridos del video sin los mixes y conciertos con partes calladas por derechos de autor.
+ * Un mix largo aparece recién cuando se revisó (se revisan primero los de esta lista).
+ */
+@Composable
+private fun rememberRelated(info: StreamInfo): List<com.silva.vidtube.data.VideoItem> {
+    val all = remember(info) {
+        info.relatedItems.mapNotNull { it.toEntry() }.filterIsInstance<FeedEntry.Video>().map { it.video }
+    }
+    LaunchedEffect(all) { com.silva.vidtube.data.AudioCheck.enqueue(all.take(20), first = true) }
+    val muted by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
+    val cleared by com.silva.vidtube.data.AudioCheck.cleared.collectAsState()
+    return remember(all, muted, cleared) { all.filter { com.silva.vidtube.data.AudioCheck.ready(it, muted, cleared) } }
+}
+
 /** Columna de sugeridos junto al video (pantallas anchas). */
 @Composable
 private fun RelatedPane(info: StreamInfo, onChannel: (String) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
-    val related = remember(info) {
-        info.relatedItems.mapNotNull { it.toEntry() }.filterIsInstance<FeedEntry.Video>().map { it.video }
-    }
+    val related = rememberRelated(info)
     LazyColumn(modifier) {
         item("t") {
             Text(
@@ -492,9 +505,7 @@ private fun VideoDetails(state: NowPlaying.State, info: StreamInfo, onChannel: (
             .onFailure { comments = emptyList(); commentsFailed = true }
     }
 
-    val related = remember(info) {
-        info.relatedItems.mapNotNull { it.toEntry() }.filterIsInstance<FeedEntry.Video>().map { it.video }
-    }
+    val related = rememberRelated(info)
     val channel = ChannelItem(
         url = info.uploaderUrl ?: "",
         name = info.uploaderName ?: "",

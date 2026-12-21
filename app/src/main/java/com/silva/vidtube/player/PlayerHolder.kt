@@ -90,7 +90,6 @@ object PlayerHolder {
         val appContext = context.applicationContext
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
                 if (isPlaying && !shortsMode && !PlaybackService.running) startService(appContext)
             }
         })
@@ -114,11 +113,6 @@ object PlayerHolder {
     }
 
     val playerOrNull: ExoPlayer? get() = _player
-
-    /** true mientras suena algo (se puede leer desde cualquier hilo, a diferencia del reproductor). */
-    @Volatile
-    var playing = false
-        private set
 
     /**
      * «Saltar silencios» suave: solo recorta pausas de 0,4 s o más que estén de verdad calladas

@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.stream.AudioTrackType
@@ -24,8 +25,9 @@ import kotlin.math.abs
 /**
  * Mixes y conciertos con el audio cortado por derechos de autor: YouTube deja esas partes en
  * silencio total y no avisa. Aquí se escuchan unos segundos en varios puntos del video
- * (inicio, medio y final); si alguno está en silencio absoluto, el video no se muestra
- * en el Inicio ni entra en tu cola. El resultado se guarda para no repetir la revisión.
+ * (inicio, medio y final); si alguno está en silencio absoluto, el video no se muestra en
+ * ninguna lista ni entra en tu cola. En el Inicio y en «A continuación» un mix largo solo
+ * aparece después de revisado ([ready]). El resultado se guarda para no repetir la revisión.
  */
 object AudioCheck {
     private const val TAG = "VidtubeAudioCheck"
@@ -55,13 +57,29 @@ object AudioCheck {
     private val _muted = MutableStateFlow<Set<String>>(emptySet())
     /** Videos con partes en silencio (no se muestran). */
     val muted: StateFlow<Set<String>> = _muted.asStateFlow()
+    private val _cleared = MutableStateFlow<Set<String>>(emptySet())
+    /**
+     * Videos que ya se pueden mostrar: revisados sin silencios, o que no se pudieron escuchar
+     * (estos últimos solo en esta sesión: se vuelven a intentar la próxima vez).
+     */
+    val cleared: StateFlow<Set<String>> = _cleared.asStateFlow()
     private val ok: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
 
     fun init(context: Context) {
         val p = context.getSharedPreferences("vidtube_audiocheck", Context.MODE_PRIVATE)
         prefs = p
-        p.all.forEach { (k, v) -> if (v == "muted") _muted.value = _muted.value + k else if (v == "ok") ok += k }
+        val m = HashSet<String>()
+        p.all.forEach { (k, v) -> if (v == "muted") m += k else if (v == "ok") ok += k }
+        _muted.value = m
+        _cleared.value = ok.toSet()
     }
+
+    /**
+     * ¿Se puede mostrar ya en el Inicio o en «A continuación»? Lo que no es un mix largo, sí;
+     * un mix largo, solo cuando se revisó y no tiene partes en silencio.
+     */
+    fun ready(v: VideoItem, muted: Set<String> = _muted.value, cleared: Set<String> = _cleared.value): Boolean =
+        v.url !in muted && (!isCandidate(v) || v.url in cleared)
 
     /** ¿Es un mix o concierto largo que conviene revisar? */
     fun isCandidate(v: VideoItem): Boolean =
@@ -73,15 +91,28 @@ object AudioCheck {
     fun markMuted(url: String) {
         if (url in _muted.value) return
         ok.remove(url)
-        _muted.value = _muted.value + url
+        _cleared.update { it - url }
+        _muted.update { it + url }
         prefs?.edit()?.putString(url, "muted")?.apply()
     }
 
-    /** Pide revisar estos videos (los que ya se revisaron se saltan). Uno a la vez, en segundo plano. */
-    fun enqueue(videos: List<VideoItem>) {
-        val add = videos.filter { isCandidate(it) && it.url !in ok && it.url !in _muted.value }.map { it.url }
+    /**
+     * Pide revisar estos videos (los que ya se revisaron se saltan). Uno a la vez, en segundo
+     * plano. Con [first] pasan delante (lo que está en pantalla o en tu cola).
+     */
+    fun enqueue(videos: List<VideoItem>, first: Boolean = false) {
+        val add = videos.filter { isCandidate(it) && it.url !in _cleared.value && it.url !in _muted.value }.map { it.url }
         if (add.isEmpty()) return
-        synchronized(pending) { pending.addAll(add) }
+        synchronized(pending) {
+            if (first) {
+                val rest = pending.filter { it !in add }
+                pending.clear()
+                pending.addAll(add)
+                pending.addAll(rest)
+            } else {
+                pending.addAll(add)
+            }
+        }
         startWorker()
         wake.trySend(Unit)
     }
@@ -91,35 +122,38 @@ object AudioCheck {
         started = true
         scope.launch {
             while (true) {
-                // Mientras suena un video no se descarga nada más: la revisión le quitaba
-                // internet y el video se quedaba cargando o se cortaba
-                while (com.silva.vidtube.player.PlayerHolder.playing) delay(5_000)
+                // Mientras suena un video, solo se revisa si este ya tiene de sobra cargado
+                // (así la revisión nunca le quita internet ni lo deja cargando)
+                while (!roomToWork()) delay(3_000)
                 val next = synchronized(pending) { pending.firstOrNull()?.also { pending.remove(it) } }
                 if (next == null) { wake.receive(); continue }
-                if (next in ok || next in _muted.value) continue
+                if (next in _cleared.value || next in _muted.value) continue
                 // No se toca el video que está sonando (dos lecturas a la vez del mismo enlace
                 // pueden hacer que YouTube lo corte); lo revisa SilenceWatch mientras suena
                 if (com.silva.vidtube.player.NowPlaying.state.value?.video?.url == next) continue
                 val verdict = runCatching { hasSilence(next) }.onFailure { Log.w(TAG, "No se pudo revisar", it) }.getOrNull()
-                // Se cortó porque empezó un video: queda pendiente para después
-                if (verdict == null && com.silva.vidtube.player.PlayerHolder.playing) {
-                    synchronized(pending) { pending.add(next) }
-                    continue
-                }
                 when (verdict) {
                     true -> {
-                        _muted.value = _muted.value + next
+                        _muted.update { it + next }
                         prefs?.edit()?.putString(next, "muted")?.apply()
                         Log.i(TAG, "Audio cortado: $next")
                     }
                     false -> {
                         ok += next
+                        _cleared.update { it + next }
                         prefs?.edit()?.putString(next, "ok")?.apply()
                     }
-                    null -> Unit // no se pudo escuchar: se muestra igual
+                    // No se pudo escuchar: se muestra igual (no se esconde lo que quizá está bien)
+                    null -> _cleared.update { it + next }
                 }
             }
         }
+    }
+
+    /** Libre para revisar: no suena nada, o lo que suena ya tiene 20 s o más cargados por delante. */
+    private suspend fun roomToWork(): Boolean = withContext(Dispatchers.Main) {
+        val p = com.silva.vidtube.player.PlayerHolder.playerOrNull
+        p == null || !p.isPlaying || p.totalBufferedDuration >= 20_000L
     }
 
     /** true si algún punto del video está en silencio absoluto. */
@@ -159,11 +193,7 @@ object AudioCheck {
             codec.configure(format, null, null, 0)
             codec.start()
             try {
-                return points(durationUs).map { at ->
-                    // Si empieza a sonar un video, se deja para después (no compite con él)
-                    if (com.silva.vidtube.player.PlayerHolder.playing) return null
-                    peakAt(ex, codec, at) ?: return null
-                }
+                return points(durationUs).map { at -> peakAt(ex, codec, at) ?: return null }
             } finally {
                 runCatching { codec.stop() }
                 codec.release()
