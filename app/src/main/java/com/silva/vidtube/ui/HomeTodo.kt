@@ -87,7 +87,11 @@ fun HomeTodo(
     val trendItems = vm.trendVideos.items
     val popularItems = vm.popularVideos.items
     val newItems = vm.newVideos.items
-    val trend = remember(trendItems, hidden, blocked, muted, cleared) { videosOf(trendItems).filter(ok).take(ROW) }
+    // Lo que ya está al inicio del carrusel no se repite en Tendencias (pasa con cuentas nuevas)
+    val carouselTop = remember(feed.items.take(10)) { feed.items.take(10).map { it.video.url }.toHashSet() }
+    val trend = remember(trendItems, carouselTop, hidden, blocked, muted, cleared) {
+        videosOf(trendItems).filter { it.url !in carouselTop && ok(it) }.take(ROW)
+    }
     val popular = remember(popularItems, trend, hidden, blocked, muted, cleared) {
         val skip = trend.map { it.url }.toHashSet()
         videosOf(popularItems).filter { it.url !in skip && ok(it) }.take(ROW)
