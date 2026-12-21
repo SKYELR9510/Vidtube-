@@ -292,7 +292,9 @@ fun VideoScreen(
                 },
             )
             val err = playerState.error
-            if (err != null && !state.loading) ErrorOverlay(err) { NowPlaying.retry(context) }
+            // Mientras se recupera solo, no se muestra el error
+            val recovering by NowPlaying.recovering.collectAsState()
+            if (err != null && !state.loading && !recovering) ErrorOverlay(err) { NowPlaying.retry(context) }
         }
         if (qualitySheet.value) QualitySheet(state)
         if (showInfo && info != null) {
@@ -373,7 +375,8 @@ fun VideoScreen(
                 modifier = Modifier.fillMaxSize(),
             )
             val err = playerState.error
-            if (err != null && !state.loading) {
+            val recovering by NowPlaying.recovering.collectAsState()
+            if (err != null && !state.loading && !recovering) {
                 ErrorOverlay(err) { NowPlaying.retry(context) }
             }
         }

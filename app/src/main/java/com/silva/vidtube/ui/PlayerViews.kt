@@ -155,7 +155,8 @@ fun rememberPlayerUiState(): PlayerUiState {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) state.error = null
+                // Vuelve a cargar (la recuperación automática o un reintento): ya no hay error
+                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) state.error = null
             }
         }
         player.addListener(listener)

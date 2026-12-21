@@ -147,6 +147,7 @@ object NowPlaying {
         deadAirSkipping = false
         ytRecoveries = 0
         recoverJob?.cancel()
+        _recovering.value = false
         val quality = Library.settings.value.quality
         _state.value = State(video = video, quality = quality)
         // La cola sigue si este era el siguiente; si elegiste otro, se rehace con lo nuevo
@@ -316,6 +317,10 @@ object NowPlaying {
     private var ytRecoveries = 0
     private var recoverJob: Job? = null
 
+    private val _recovering = MutableStateFlow(false)
+    /** true mientras se recupera solo un video que YouTube cortó: no se muestra el error. */
+    val recovering: StateFlow<Boolean> = _recovering.asStateFlow()
+
     /**
      * YouTube cortó la descarga a mitad del video (403, 410, 5xx…; sus enlaces caducan o se
      * invalidan). En vez de rendirse, sigue desde el mismo segundo:
@@ -330,7 +335,11 @@ object NowPlaying {
         val at = PlayerHolder.playerOrNull?.currentPosition ?: 0L
         val url = s.video.url
         Log.w("Vidtube", "YouTube cortó la descarga (HTTP $code, ${error.errorCodeName}); recupero desde el paso ${ytRecoveries + 1}")
+        _recovering.value = true
+        // Con la pantalla bloqueada el celular se dormiría a mitad de la recuperación
+        holdWakeLock(context)
         recoverJob = scope.launch {
+          try {
             while (ytRecoveries <= 3) {
                 val step = ytRecoveries++
                 val ok = runCatching {
@@ -365,6 +374,10 @@ object NowPlaying {
                 if (ok) return@launch
                 if (_state.value?.video?.url != url) return@launch
             }
+          } finally {
+            _recovering.value = false
+            releaseWakeLock()
+          }
         }
     }
 
