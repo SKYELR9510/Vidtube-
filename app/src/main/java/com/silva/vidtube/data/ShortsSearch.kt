@@ -14,9 +14,15 @@ import okhttp3.RequestBody.Companion.toRequestBody
 object ShortsSearch {
     // Filtro de búsqueda "Tipo: Shorts"
     private const val SHORTS_FILTER = "EgIQCQ=="
+    /** Shorts de esta semana. */
+    const val THIS_WEEK = "EgQIAxAJ"
+    /** Shorts de hoy. */
+    const val TODAY = "EgQIAhAJ"
+    /** Shorts ordenados por vistas (los más vistos). */
+    const val MOST_VIEWED = "CAMSAhAJ"
     private const val CLIENT_VERSION = "2.20251105.01.00"
 
-    fun search(query: String): List<VideoItem> {
+    fun search(query: String, params: String = SHORTS_FILTER): List<VideoItem> {
         val loc = NewPipe.getPreferredLocalization()
         val country = NewPipe.getPreferredContentCountry()
         val body = JSONObject()
@@ -26,7 +32,7 @@ object ShortsSearch {
                 .put("hl", loc.localizationCode.ifBlank { "es" })
                 .put("gl", country.countryCode.ifBlank { "PE" })))
             .put("query", query)
-            .put("params", SHORTS_FILTER)
+            .put("params", params)
             .toString()
         val request = okhttp3.Request.Builder()
             .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")

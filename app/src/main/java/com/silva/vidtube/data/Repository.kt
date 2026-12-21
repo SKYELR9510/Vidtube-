@@ -309,6 +309,15 @@ object Repository {
         ShortsSearch.search(query)
     }
 
+    /**
+     * Shorts con un filtro extra de YouTube (de hoy, de la semana, más vistos). Si con ese
+     * filtro salen muy pocos, se usa la búsqueda normal de Shorts.
+     */
+    suspend fun shortsSearch(query: String, params: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        val filtered = runCatching { ShortsSearch.search(query, params) }.getOrDefault(emptyList())
+        if (filtered.size >= 4) filtered else ShortsSearch.search(query)
+    }
+
     /** Últimos shorts de un canal (pestaña Shorts del canal). */
     /**
      * Transmisión en vivo actual del canal oficial de YouTube (pestaña «En vivo»), o null si

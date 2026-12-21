@@ -200,7 +200,8 @@ object NowPlaying {
                 while (played.size > 100) played.remove(played.first())
                 lastInfo = info
                 Library.addRecommendations(
-                    info.relatedItems.filterIsInstance<StreamInfoItem>().map { VideoItem.from(it) }
+                    info.relatedItems.filterIsInstance<StreamInfoItem>().map { VideoItem.from(it) },
+                    from = full,
                 )
                 // Cola infinita: se rellena con lo relacionado a lo que estás viendo
                 AutoQueue.refill(

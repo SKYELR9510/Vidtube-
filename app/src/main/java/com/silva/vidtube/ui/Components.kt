@@ -312,7 +312,7 @@ fun VideoCard(
 
 /** Video sin sonido encima de la miniatura (aparece cuando ya hay imagen). */
 @Composable
-private fun PreviewSurface(url: String) {
+internal fun PreviewSurface(url: String) {
     val target by com.silva.vidtube.player.PreviewPlayer.target.collectAsState()
     val showing by com.silva.vidtube.player.PreviewPlayer.showing.collectAsState()
     if (target != url) return

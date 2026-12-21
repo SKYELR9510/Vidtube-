@@ -74,6 +74,11 @@ object Library {
 
     /** Grupos de videos relacionados a lo último que viste (para el Inicio "Para ti"). */
     private var recommendationBatches: List<List<VideoItem>> = emptyList()
+    /** Título del video del que salió cada grupo (mismo orden; null en grupos antiguos). */
+    private var recommendationFrom: List<String?> = emptyList()
+    private val _listeningTick = MutableStateFlow(0)
+    /** Sube cada vez que escuchas algo nuevo (el carrusel «Para ti» se pone al día). */
+    val listeningTick: StateFlow<Int> = _listeningTick.asStateFlow()
 
     data class Settings(
         val quality: Int = 720,
@@ -122,6 +127,10 @@ object Library {
                 val b = arr.getJSONArray(i)
                 (0 until b.length()).map { VideoItem.fromJson(b.getJSONObject(it)) }
             }
+        }.getOrDefault(emptyList())
+        recommendationFrom = runCatching {
+            val arr = JSONArray(prefs.getString("recommendations_from", "[]") ?: "[]")
+            (0 until arr.length()).map { i -> arr.optString(i, "").ifBlank { null } }
         }.getOrDefault(emptyList())
         // Versiones anteriores guardaban las posiciones junto al historial: se mudan una vez
         val legacy = prefs.getString("positions", null)
@@ -206,6 +215,8 @@ object Library {
         _history.value = emptyList()
         _searches.value = emptyList()
         recommendationBatches = emptyList()
+        recommendationFrom = emptyList()
+        persist(prefs, "recommendations_from") { "[]" }
         synchronized(positions) { positions.clear() }
         persist(prefs, "searches") { "[]" }
         persist(prefs, "recommendations") { "[]" }
@@ -214,13 +225,17 @@ object Library {
     }
 
     // ---------- Recomendaciones "Para ti" ----------
-    fun addRecommendations(related: List<VideoItem>) {
+    fun addRecommendations(related: List<VideoItem>, from: VideoItem? = null) {
         if (!_settings.value.saveHistory) return
         val batch = related.filter { !it.isLive && !it.isShort && it.durationSec != 0L }.take(15)
         if (batch.isEmpty()) return
         ensureLoaded()
+        // Lo que tenía guardado de antes no sabe de qué video salió: se rellena con null
+        val froms = recommendationFrom + List(maxOf(0, recommendationBatches.size - recommendationFrom.size)) { null }
         recommendationBatches = (listOf(batch) + recommendationBatches).take(12)
+        recommendationFrom = (listOf(from?.title) + froms).take(recommendationBatches.size)
         val snapshot = recommendationBatches
+        val fromSnapshot = recommendationFrom
         persist(prefs, "recommendations") {
             val arr = JSONArray()
             snapshot.forEach { b ->
@@ -230,6 +245,23 @@ object Library {
             }
             arr.toString()
         }
+        persist(prefs, "recommendations_from") {
+            val arr = JSONArray()
+            fromSnapshot.forEach { arr.put(it ?: "") }
+            arr.toString()
+        }
+        _listeningTick.value = _listeningTick.value + 1
+    }
+
+    /**
+     * Lo que acabas de escuchar, del más reciente al más antiguo: cada grupo de relacionados
+     * con el título del video del que salió (para el carrusel «Para ti»).
+     */
+    fun listening(): List<Pair<String?, List<VideoItem>>> {
+        ensureLoaded()
+        val batches = recommendationBatches
+        val froms = recommendationFrom
+        return batches.mapIndexed { i, b -> froms.getOrNull(i) to b }
     }
 
     /**

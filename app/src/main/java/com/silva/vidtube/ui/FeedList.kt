@@ -239,7 +239,7 @@ fun FeedList(
 
 /** Fila de Shorts del Inicio (tarjetas verticales que abren la pestaña Shorts en ese video). */
 @Composable
-private fun ShortsShelf(home: HomeTools) {
+internal fun ShortsShelf(home: HomeTools, title: String = "Shorts") {
     Column(Modifier.fillMaxWidth().padding(bottom = VSpace.md)) {
         Row(
             Modifier.fillMaxWidth().padding(start = VSpace.md, end = VSpace.xs),
@@ -247,7 +247,7 @@ private fun ShortsShelf(home: HomeTools) {
         ) {
             Icon(androidx.compose.material.icons.Icons.Filled.Bolt, null, tint = VColors.Coral, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Shorts", color = VColors.Text, style = VType.Headline, modifier = Modifier.weight(1f))
+            Text(title, color = VColors.Text, style = VType.Headline, modifier = Modifier.weight(1f))
             androidx.compose.material3.TextButton(onClick = home.onAllShorts) {
                 Text("Ver todos", color = VColors.Secondary)
             }
