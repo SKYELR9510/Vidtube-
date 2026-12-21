@@ -153,13 +153,7 @@ fun VideoScreen(
     val wide = Adaptive.twoPane(LocalConfiguration.current.screenWidthDp)
     val playerState = rememberPlayerUiState()
 
-    // Pantalla encendida solo en pantalla completa mientras se reproduce (fuera de eso se apaga sola y ahorra batería)
-    DisposableEffect(playerState.isPlaying, fullscreen) {
-        val window = activity?.window
-        if (playerState.isPlaying && fullscreen) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    // La pantalla encendida mientras se reproduce la maneja PlayerSurface (normal, pantalla completa y Shorts)
 
     fun toggleFullscreen() {
         if (fullscreen) {
@@ -1110,7 +1104,8 @@ fun MiniPlayer(state: NowPlaying.State) {
                 Modifier.padding(start = 6.dp).width(92.dp).height(52.dp)
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).background(Color.Black)
             ) {
-                PlayerSurface(Modifier.fillMaxSize(), useController = false)
+                // En el mini reproductor uno está navegando: la pantalla se apaga sola como siempre
+                PlayerSurface(Modifier.fillMaxSize(), useController = false, keepAwake = false)
             }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(

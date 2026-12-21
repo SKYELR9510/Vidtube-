@@ -31,10 +31,26 @@ fun PlayerSurface(
     onFullscreen: (() -> Unit)? = null,
     zoom: Boolean = false,
     onZoomChange: ((Boolean) -> Unit)? = null,
+    keepAwake: Boolean = true,
 ) {
     val context = LocalContext.current
     val player = remember { PlayerHolder.player(context) }
     val zoomCallback = rememberUpdatedState(onZoomChange)
+    val awake = rememberUpdatedState(keepAwake)
+    // Vista viva (para encender/apagar «pantalla encendida» cuando cambia la reproducción)
+    val viewRef = remember { arrayOfNulls<StyledPlayerView>(1) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(p: Player, events: Player.Events) {
+                viewRef[0]?.keepScreenOn = awake.value && ScreenAwake.shouldKeep(p)
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            viewRef[0]?.keepScreenOn = false
+        }
+    }
     AndroidView(
         factory = { ctx ->
             StyledPlayerView(ctx).apply {
@@ -73,7 +89,9 @@ fun PlayerSurface(
                 setShowSubtitleButton(false)
                 // La ruedita la dibujan nuestros controles (si no, salían dos girando)
                 setShowBuffering(StyledPlayerView.SHOW_BUFFERING_NEVER)
-                keepScreenOn = false // lo maneja la pantalla del video (solo en pantalla completa)
+                // Pantalla encendida solo mientras el video avanza (se suelta al pausar, terminar o salir)
+                keepScreenOn = awake.value && ScreenAwake.shouldKeep(player)
+                viewRef[0] = this
                 this.useController = useController
                 this.player = player
                 if (onFullscreen != null) {
@@ -83,12 +101,33 @@ fun PlayerSurface(
         },
         update = { view ->
             if (view.player !== player) view.player = player
+            view.keepScreenOn = keepAwake && ScreenAwake.shouldKeep(player)
             view.useController = useController
             view.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             else AspectRatioFrameLayout.RESIZE_MODE_FIT
         },
-        onRelease = { view -> view.player = null },
+        onRelease = { view ->
+            view.keepScreenOn = false
+            if (viewRef[0] === view) viewRef[0] = null
+            view.player = null
+        },
         modifier = modifier,
+    )
+}
+
+/**
+ * Cuándo no dejar que la pantalla se apague ni se bloquee: mientras el video avanza o está cargando
+ * para seguir. En pausa, al terminar, sin video o si otra app tomó el audio (una llamada) se suelta.
+ */
+object ScreenAwake {
+    fun shouldKeep(playWhenReady: Boolean, playbackState: Int, suppressed: Boolean): Boolean =
+        playWhenReady && !suppressed &&
+            (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
+
+    fun shouldKeep(p: Player): Boolean = shouldKeep(
+        p.playWhenReady,
+        p.playbackState,
+        p.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE,
     )
 }
 
