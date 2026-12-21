@@ -144,6 +144,7 @@ object NowPlaying {
         _skipNotice.value = null
         _mutedNotice.value = null
         SilenceWatch.reset()
+        deadAirSkipping = false
         ytRecoveries = 0
         recoverJob?.cancel()
         val quality = Library.settings.value.quality
@@ -463,9 +464,36 @@ object NowPlaying {
         _mutedNotice.value = video.url
     }
 
+    /** true mientras se está saltando un silencio total con «Saltar silencios» puesto solo para eso. */
+    private var deadAirSkipping = false
+
+    /**
+     * Silencio total a mitad de un video de YouTube (lo que deja YouTube al cortar canciones por
+     * derechos de autor): se salta solo, aunque «Saltar silencios» esté apagado. No se toca en
+     * Shorts, en directos ni en tus enlaces propios (películas, TV).
+     */
+    private fun onDeadAir() {
+        val s = _state.value ?: return
+        if (PlayerHolder.shortsMode || s.video.isLive) return
+        if (!com.silva.vidtube.data.UserLinks.isYoutube(s.video.url)) return
+        val p = PlayerHolder.playerOrNull ?: return
+        if (p.skipSilenceEnabled) return // ya lo salta «Saltar silencios»
+        deadAirSkipping = true
+        p.skipSilenceEnabled = true
+    }
+
+    /** Volvió el sonido: «Saltar silencios» queda como lo tenías. */
+    private fun onSoundBack() {
+        if (!deadAirSkipping) return
+        deadAirSkipping = false
+        PlayerHolder.playerOrNull?.skipSilenceEnabled = com.silva.vidtube.data.PlaybackPrefs.skipSilence.value
+    }
+
     /** «A continuación» es siempre el primero de la cola. */
     private fun watchQueue() {
         SilenceWatch.onLongSilence = { onLongSilence() }
+        SilenceWatch.onDeadAir = { onDeadAir() }
+        SilenceWatch.onSoundBack = { onSoundBack() }
         if (queueWatch?.isActive == true) return
         queueWatch = scope.launch {
             launch { com.silva.vidtube.data.AudioCheck.muted.collect { AutoQueue.dropMuted(it) } }
@@ -488,6 +516,7 @@ object NowPlaying {
         val sp = com.silva.vidtube.data.PlaybackPrefs.speedFor(channelUrl)
         p.setPlaybackSpeed(sp)
         _speed.value = sp
+        deadAirSkipping = false
         p.skipSilenceEnabled = com.silva.vidtube.data.PlaybackPrefs.skipSilence.value
     }
 
@@ -500,6 +529,7 @@ object NowPlaying {
 
     fun setSkipSilence(v: Boolean) {
         com.silva.vidtube.data.PlaybackPrefs.setSkipSilence(v)
+        deadAirSkipping = false
         PlayerHolder.playerOrNull?.skipSilenceEnabled = v
     }
 

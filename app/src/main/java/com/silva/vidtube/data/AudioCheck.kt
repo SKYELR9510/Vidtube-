@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,6 +91,9 @@ object AudioCheck {
         started = true
         scope.launch {
             while (true) {
+                // Mientras suena un video no se descarga nada más: la revisión le quitaba
+                // internet y el video se quedaba cargando o se cortaba
+                while (com.silva.vidtube.player.PlayerHolder.playing) delay(5_000)
                 val next = synchronized(pending) { pending.firstOrNull()?.also { pending.remove(it) } }
                 if (next == null) { wake.receive(); continue }
                 if (next in ok || next in _muted.value) continue
@@ -97,6 +101,11 @@ object AudioCheck {
                 // pueden hacer que YouTube lo corte); lo revisa SilenceWatch mientras suena
                 if (com.silva.vidtube.player.NowPlaying.state.value?.video?.url == next) continue
                 val verdict = runCatching { hasSilence(next) }.onFailure { Log.w(TAG, "No se pudo revisar", it) }.getOrNull()
+                // Se cortó porque empezó un video: queda pendiente para después
+                if (verdict == null && com.silva.vidtube.player.PlayerHolder.playing) {
+                    synchronized(pending) { pending.add(next) }
+                    continue
+                }
                 when (verdict) {
                     true -> {
                         _muted.value = _muted.value + next
@@ -150,7 +159,11 @@ object AudioCheck {
             codec.configure(format, null, null, 0)
             codec.start()
             try {
-                return points(durationUs).map { at -> peakAt(ex, codec, at) ?: return null }
+                return points(durationUs).map { at ->
+                    // Si empieza a sonar un video, se deja para después (no compite con él)
+                    if (com.silva.vidtube.player.PlayerHolder.playing) return null
+                    peakAt(ex, codec, at) ?: return null
+                }
             } finally {
                 runCatching { codec.stop() }
                 codec.release()

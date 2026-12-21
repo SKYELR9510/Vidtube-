@@ -9,11 +9,14 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 
 /**
- * Escucha el audio mientras suena (sin modificarlo). Si en medio de un mix o concierto aparece
- * silencio absoluto por más de [MIN_SILENCE_MS] —lo que deja YouTube al cortar canciones por
- * derechos de autor— avisa una vez por video. La música real nunca es silencio digital.
+ * Escucha el audio mientras suena (sin modificarlo).
+ * - Silencio total de [DEAD_AIR_MS] o más (lo que deja YouTube al cortar canciones por
+ *   derechos de autor): avisa con [onDeadAir] para saltarlo, y con [onSoundBack] cuando vuelve
+ *   el sonido. La música o la voz reales nunca son silencio digital.
+ * - Si dura más de [MIN_SILENCE_MS], avisa también una vez por video con [onLongSilence].
  */
 object SilenceWatch : TeeAudioProcessor.AudioBufferSink {
+    private const val DEAD_AIR_MS = 1_200L
     private const val MIN_SILENCE_MS = 2_000L
     private const val SILENT = 0.004f
 
@@ -23,24 +26,32 @@ object SilenceWatch : TeeAudioProcessor.AudioBufferSink {
     @Volatile private var encoding = C.ENCODING_PCM_16BIT
     private var silentFrames = 0L
     @Volatile private var reported = false
+    @Volatile private var inDeadAir = false
     /** Lo llama el reproductor cuando hay silencio largo; decide en el hilo principal. */
     @Volatile var onLongSilence: (() -> Unit)? = null
+    /** Empezó un silencio total (hilo principal). */
+    @Volatile var onDeadAir: (() -> Unit)? = null
+    /** Volvió el sonido después de un silencio total (hilo principal). */
+    @Volatile var onSoundBack: (() -> Unit)? = null
 
     /** Video nuevo: se vuelve a escuchar desde cero. */
     fun reset() {
         silentFrames = 0
         reported = false
+        inDeadAir = false
     }
 
     override fun flush(sampleRateHz: Int, channelCount: Int, encoding: Int) {
         sampleRate = sampleRateHz.coerceAtLeast(1)
         channels = channelCount.coerceAtLeast(1)
         this.encoding = encoding
-        silentFrames = 0 // al adelantar o cambiar de video no se arrastra el conteo
+        // Al adelantar o cambiar de video no se arrastra el conteo. Si se estaba saltando un
+        // silencio, se sigue hasta que vuelva el sonido.
+        silentFrames = 0
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
-        if (reported || onLongSilence == null) return
+        if (onDeadAir == null && onLongSilence == null) return
         val b = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
         var loud = false
         var samples = 0
@@ -58,9 +69,21 @@ object SilenceWatch : TeeAudioProcessor.AudioBufferSink {
             }
             else -> return
         }
-        if (loud) { silentFrames = 0; return }
+        if (loud) {
+            silentFrames = 0
+            if (inDeadAir) {
+                inDeadAir = false
+                main.post { onSoundBack?.invoke() }
+            }
+            return
+        }
         silentFrames += samples / channels
-        if (silentFrames * 1000L / sampleRate >= MIN_SILENCE_MS) {
+        val silentMs = silentFrames * 1000L / sampleRate
+        if (!inDeadAir && silentMs >= DEAD_AIR_MS) {
+            inDeadAir = true
+            main.post { onDeadAir?.invoke() }
+        }
+        if (!reported && silentMs >= MIN_SILENCE_MS) {
             reported = true
             main.post { onLongSilence?.invoke() }
         }

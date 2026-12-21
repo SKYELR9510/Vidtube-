@@ -41,7 +41,9 @@ object PlayerHolder {
 
     fun player(context: Context): ExoPlayer {
         _player?.let { return it }
-        // El audio pasa por SilenceWatch (solo escucha): detecta partes silenciadas por derechos
+        // El audio pasa por SilenceWatch (solo escucha): detecta partes silenciadas por derechos.
+        // «Saltar silencios» usa un recorte suave propio (el de fábrica corta respiraciones y
+        // notas suaves, y deja la reproducción entrecortada).
         val renderers = object : com.google.android.exoplayer2.DefaultRenderersFactory(context.applicationContext) {
             override fun buildAudioSink(
                 context: Context,
@@ -52,7 +54,15 @@ object PlayerHolder {
                 com.google.android.exoplayer2.audio.DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .setAudioProcessors(arrayOf(com.google.android.exoplayer2.audio.TeeAudioProcessor(SilenceWatch)))
+                    .setAudioProcessorChain(
+                        com.google.android.exoplayer2.audio.DefaultAudioProcessorChain(
+                            arrayOf<com.google.android.exoplayer2.audio.AudioProcessor>(
+                                com.google.android.exoplayer2.audio.TeeAudioProcessor(SilenceWatch)
+                            ),
+                            gentleSilenceSkipper(),
+                            com.google.android.exoplayer2.audio.SonicAudioProcessor(),
+                        )
+                    )
                     .build()
         }
         val p = ExoPlayer.Builder(context.applicationContext, renderers)
@@ -64,10 +74,12 @@ object PlayerHolder {
                 true
             )
             .setHandleAudioBecomingNoisy(true)
-            // Arranca apenas hay 1 s cargado (antes esperaba 2,5 s) y sigue llenando el búfer
+            // Arranca apenas hay 1 s cargado y sigue llenando el búfer. Si se queda cargando a
+            // mitad del video, junta 5 s antes de seguir (con 2,5 s se volvía a parar enseguida
+            // y la reproducción quedaba entrecortada).
             .setLoadControl(
                 com.google.android.exoplayer2.DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(30_000, 60_000, 1_000, 2_500)
+                    .setBufferDurationsMs(30_000, 60_000, 1_000, 5_000)
                     .build()
             )
             // Mantiene CPU y WiFi despiertos con la pantalla apagada mientras reproduce
@@ -78,6 +90,7 @@ object PlayerHolder {
         val appContext = context.applicationContext
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playing = isPlaying
                 if (isPlaying && !shortsMode && !PlaybackService.running) startService(appContext)
             }
         })
@@ -101,6 +114,23 @@ object PlayerHolder {
     }
 
     val playerOrNull: ExoPlayer? get() = _player
+
+    /** true mientras suena algo (se puede leer desde cualquier hilo, a diferencia del reproductor). */
+    @Volatile
+    var playing = false
+        private set
+
+    /**
+     * «Saltar silencios» suave: solo recorta pausas de 0,4 s o más que estén de verdad calladas
+     * (por debajo de unos -42 dB) y deja 0,15 s a cada lado, así no se comen respiraciones,
+     * finales de nota ni las transiciones de un mix. El silencio total que deja YouTube al
+     * cortar canciones por derechos también cae aquí.
+     */
+    private fun gentleSilenceSkipper() = com.google.android.exoplayer2.audio.SilenceSkippingAudioProcessor(
+        /* minimumSilenceDurationUs = */ 400_000L,
+        /* paddingSilenceUs = */ 150_000L,
+        /* silenceThresholdLevel = */ 256.toShort(),
+    )
 
     // Fábricas de datos específicas de YouTube (evitan el estrangulamiento de velocidad)
     private val ytDash = YoutubeHttpDataSource.Factory()

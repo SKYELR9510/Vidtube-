@@ -629,7 +629,7 @@ private fun MutedNoticePill(modifier: Modifier, onNext: (() -> Unit)?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "Este video tiene partes en silencio por derechos de autor. No lo volveremos a mostrar.",
+            "Este video tiene partes en silencio por derechos de autor: las saltamos solas. No lo volveremos a mostrar.",
             color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false),
         )
         if (onNext != null) {
