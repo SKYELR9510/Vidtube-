@@ -77,12 +77,14 @@ fun FeedList(
     // ocultan en todas las listas. En el Inicio, un mix largo aparece recién cuando se revisó.
     val mutedAudio by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
     val clearedAudio by com.silva.vidtube.data.AudioCheck.cleared.collectAsState()
+    // Videos con restricción de edad (YouTube pide iniciar sesión): no se muestran en ninguna lista
+    val unplayable by com.silva.vidtube.data.Unplayable.hidden.collectAsState()
     /** Lo que se acaba de quitar: deja un aviso con «Deshacer» en su lugar. */
     val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, clearedAudio, home != null, filterKey) {
-        val base = items.drop(skip)
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, clearedAudio, unplayable, home != null, filterKey) {
+        val base = items.drop(skip).filter { e -> e !is FeedEntry.Video || e.video.url !in unplayable }
         val allowed = if (home == null) base.filter { e -> e !is FeedEntry.Video || e.video.url !in mutedAudio }
         else base.filter { e ->
             e !is FeedEntry.Video || e.key in justRemoved || (

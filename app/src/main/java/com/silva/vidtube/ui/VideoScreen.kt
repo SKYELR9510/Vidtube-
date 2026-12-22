@@ -421,7 +421,10 @@ private fun rememberRelated(info: StreamInfo): List<com.silva.vidtube.data.Video
     LaunchedEffect(all) { com.silva.vidtube.data.AudioCheck.enqueue(all.take(20), first = true) }
     val muted by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
     val cleared by com.silva.vidtube.data.AudioCheck.cleared.collectAsState()
-    return remember(all, muted, cleared) { all.filter { com.silva.vidtube.data.AudioCheck.ready(it, muted, cleared) } }
+    val unplayable by com.silva.vidtube.data.Unplayable.hidden.collectAsState()
+    return remember(all, muted, cleared, unplayable) {
+        all.filter { it.url !in unplayable && com.silva.vidtube.data.AudioCheck.ready(it, muted, cleared) }
+    }
 }
 
 /** Columna de sugeridos junto al video (pantallas anchas). */

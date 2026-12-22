@@ -450,6 +450,14 @@ object NowPlaying {
         prefetchJob = scope.launch {
             runCatching { Repository.stream(next.url) }
                 .onSuccess { prefetched = next.url to it }
+                .onFailure { e ->
+                    // El siguiente pide iniciar sesión (restricción de edad): ya salió de la cola;
+                    // se prepara el que quedó en su lugar
+                    if (com.silva.vidtube.data.Unplayable.isAgeRestricted(e)) {
+                        AutoQueue.dropUnplayable(setOf(next.url))
+                        AutoQueue.next()?.takeIf { it.url != next.url }?.let { prefetch(it) }
+                    }
+                }
         }
     }
 
@@ -511,6 +519,8 @@ object NowPlaying {
         if (queueWatch?.isActive == true) return
         queueWatch = scope.launch {
             launch { com.silva.vidtube.data.AudioCheck.muted.collect { AutoQueue.dropMuted(it) } }
+            // Restricción de edad (YouTube pide iniciar sesión): sale de la cola
+            launch { com.silva.vidtube.data.Unplayable.hidden.collect { AutoQueue.dropUnplayable(it) } }
             AutoQueue.items.collect { _upNext.value = it.firstOrNull()?.video }
         }
     }
@@ -688,15 +698,34 @@ object NowPlaying {
         }
     }
 
-    private fun friendlyError(e: Throwable): String = when (e) {
-        is SignInConfirmNotBotException -> "YouTube está pidiendo confirmar que no eres un bot. Espera un rato o cambia de red (WiFi/datos)."
-        is AgeRestrictedContentException -> "Este video tiene restricción de edad y no se puede ver sin iniciar sesión."
-        is GeographicRestrictionException -> "Este video no está disponible en tu país."
-        is ReCaptchaException -> "YouTube pidió verificación (captcha). Espera unos minutos e intenta de nuevo."
-        is ContentNotAvailableException -> e.message ?: "Este video no está disponible."
-        is IOException -> "Sin conexión. Revisa tu internet e intenta de nuevo."
-        is org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.CreationException ->
+    private fun friendlyError(e: Throwable): String = when {
+        // Antes salía el texto de YouTube en inglés («Got error LOGIN_REQUIRED: Sign in to confirm your age»)
+        com.silva.vidtube.data.Unplayable.isAgeRestricted(e) ->
+            "Este video tiene restricción de edad: YouTube solo lo muestra con una cuenta iniciada. Ya no aparecerá en tus listas."
+        e is SignInConfirmNotBotException -> "YouTube está pidiendo confirmar que no eres un bot. Espera un rato o cambia de red (WiFi/datos)."
+        e is GeographicRestrictionException -> "Este video no está disponible en tu país."
+        e is ReCaptchaException -> "YouTube pidió verificación (captcha). Espera unos minutos e intenta de nuevo."
+        e is ContentNotAvailableException -> notAvailableText(e.message)
+        e is IOException -> "Sin conexión. Revisa tu internet e intenta de nuevo."
+        e is org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.CreationException ->
             "YouTube no entregó este video en un formato compatible. Toca Reintentar o prueba otra calidad."
         else -> "No se pudo reproducir este video. (${e.javaClass.simpleName})"
+    }
+
+    /** Los motivos de YouTube vienen en inglés: se dicen en español. */
+    internal fun notAvailableText(message: String?): String {
+        val m = message.orEmpty()
+        val l = m.lowercase()
+        return when {
+            m.startsWith("Plan B") -> m // ya está en español (motivo del cliente de TV)
+            "private" in l -> "Este video es privado."
+            "members" in l || "join this channel" in l -> "Este video es solo para miembros del canal."
+            "premiere" in l || "will begin" in l || "upcoming" in l -> "Este video todavía no se estrena."
+            "removed" in l || "terminated" in l -> "Este video fue eliminado de YouTube."
+            "copyright" in l -> "Este video fue bloqueado por derechos de autor."
+            "not available in your country" in l -> "Este video no está disponible en tu país."
+            "sign in" in l || "login_required" in l -> "YouTube pide iniciar sesión para ver este video."
+            else -> "Este video no está disponible en YouTube."
+        }
     }
 }

@@ -421,6 +421,10 @@ object Repository {
             return job.await().also { info ->
                 synchronized(streamCache) { streamCache[url] = System.currentTimeMillis() to info }
             }
+        } catch (e: Exception) {
+            // Restricción de edad (pide iniciar sesión): no se puede ver, deja de mostrarse
+            if (Unplayable.isAgeRestricted(e)) Unplayable.mark(url)
+            throw e
         } finally {
             // Por si terminó antes de quedar registrada (un error no debe quedarse guardado)
             if (job.isCompleted) inFlight.remove(url, job)
