@@ -3,6 +3,7 @@ import { Innertube, Platform, UniversalCache } from 'youtubei.js/web';
 import { getChallenge, BotGuardClient } from 'bgutils-js/botguard';
 import { WebPoMinter } from 'bgutils-js/webpo';
 import { decipherAll, signatureTimestamp, remoteConfig } from './ejs.js';
+import { isAgeRestricted, markUnplayable } from './store.js';
 
 // Descifrado de firmas: YouTube.js nos pasa el código del reproductor y lo ejecutamos aquí
 Platform.shim.eval = async (data, env) => {
@@ -312,9 +313,13 @@ export async function searchAll(query, opts = {}) {
   };
 }
 
-export async function shorts(query) {
+/** opts: { uploadDate: 'today'|'week'|'month', sortBy: 'view_count'|'upload_date' } */
+export async function shorts(query, opts = {}) {
   await init();
-  const s = await yt.search(query, { type: 'shorts' });
+  const f = { type: 'shorts' };
+  if (opts.uploadDate) f.upload_date = opts.uploadDate;
+  if (opts.sortBy) f.sort_by = opts.sortBy;
+  const s = await yt.search(query, f);
   return collect(s.results || []).map((v) => ({ ...v, short: true }));
 }
 
@@ -543,6 +548,14 @@ function tvsFetch(id) {
   tvsCache.set(id, { at: Date.now(), p });
   if (tvsCache.size > 30) tvsCache.delete(tvsCache.keys().next().value);
   return p;
+}
+
+/**
+ * YouTube dejó de aceptar los enlaces de este video (vencieron a mitad del video): se olvida el
+ * pedido guardado para que el próximo intento traiga enlaces nuevos.
+ */
+export function forget(id) {
+  tvsCache.delete(id);
 }
 
 async function tvSamsungStreaming(id) {
@@ -774,6 +787,15 @@ export async function playable(id, seconds, attempt = 0) {
     }
   }
   log('no se pudo reproducir', errors);
+  // Restricción de edad: YouTube solo lo entrega con una cuenta iniciada (Vidtube no inicia sesión).
+  // Deja de aparecer en todas las listas.
+  if (errors.some((x) => isAgeRestricted(x))) {
+    markUnplayable(id);
+    const err = new Error('Este video tiene restricción de edad: YouTube solo lo muestra con una cuenta iniciada, y Vidtube no inicia sesión. Ya no aparecerá en tus listas.');
+    err.details = errors;
+    err.ageRestricted = true;
+    throw err;
+  }
   const err = new Error('No se pudo reproducir este video.\n' + errors.join('\n'));
   err.details = errors;
   throw err;

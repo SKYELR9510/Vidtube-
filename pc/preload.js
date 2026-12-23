@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('vtNative', {
   evalPlayer: (code) => ipcRenderer.invoke('eval-player', code),
   // TV abierta: servidores de los canales de tu panel que la app puede usar
   allowIptv: (hosts) => ipcRenderer.send('iptv-allow', hosts),
+  // Pantalla encendida mientras se ve un video (Windows no la apaga ni suspende el equipo)
+  keepAwake: (on) => ipcRenderer.send('keep-awake', !!on),
   net: {
     fetch: (id, url, method, headers, body) => ipcRenderer.invoke('net-fetch', { id, url, method, headers, body }),
     abort: (id) => ipcRenderer.send('net-abort', id),

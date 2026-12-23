@@ -25,6 +25,7 @@ jobs:
         working-directory: pc
         run: |
           npm install --no-audit --no-fund
+          npm test
           TV_VERSION=$VERSION node build-tv.mjs
       - name: Empaquetar .wgt
         working-directory: tv/dist

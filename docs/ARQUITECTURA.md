@@ -16,6 +16,9 @@ Una sola marca y tres apps, cada una con su propia interfaz para su dispositivo.
   - `yt.js`: búsqueda, canales, detalles, comentarios y obtención del video.
   - `store.js`: historial, Mi lista (Ver más tarde), Me gusta, suscripciones, posiciones y ajustes.
   - `icons.js`: íconos.
+  - `homemix.js`, `foryou.js`: el Inicio nuevo («Para ti» y las secciones Tendencias, Populares y Nuevos lanzamientos), con las mismas reglas que `HomeMix.kt` de Android (pruebas en `pc/test`).
+  - `audiocheck.js`, `audioparse.js`, `silencewatch.js`: mixes con partes calladas por derechos de autor (se revisan antes de mostrarlos y se saltan solas si se cuela alguna).
+  - `awake.js`: pantalla encendida mientras se ve un video (PC: Windows no la apaga; TV: sin protector de pantalla).
 - **Android** tiene su propia capa de datos en Kotlin (`app/.../data/`: `Repository`, `Library`, `Models`). No se puede compartir con JavaScript sin reescribir una de las dos; no se hizo, porque las dos ya funcionan.
 - **Lo común a las tres es la identidad visual (tokens):**
 

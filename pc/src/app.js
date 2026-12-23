@@ -6,8 +6,11 @@ import { tvRoutes } from './tvabierta.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
   isDisliked, toggleDislike, clearDislike, removeSearch,
-  isSub, toggleSub, addSearch, setSettings, interests, position, savePosition,
+  isSub, toggleSub, addSearch, setSettings, interests, position, savePosition, addListening, onHidden,
 } from './store.js';
+import * as Audio from './audiocheck.js';
+import { isMix } from './homemix.js';
+import { ForYouFeed, visible, homeReady, loadTrending, loadPopular, loadNew, loadShortsRow, SHORTS, splitSections } from './foryou.js';
 
 const VERSION = new URLSearchParams(location.search).get('v') || 'dev';
 const REPO = 'SKYELR9510/Vidtube-';
@@ -190,10 +193,12 @@ const leftText = (sec) => sec >= 3600 ? `Quedan ${Math.floor(sec / 3600)} h ${Ma
 function card(v, opts = {}) {
   const pr = v.short ? null : progressOf(v);
   const c = el(`
-    <div class="card ${v.short ? 'card-short' : ''} ${opts.resume ? 'card-resume' : ''}" tabindex="0" role="link" aria-label="${esc(v.title)}">
+    <div class="card ${v.short ? 'card-short' : ''} ${opts.resume ? 'card-resume' : ''} ${isMix(v) ? 'card-mix' : ''}" data-vid="${esc(v.id)}" tabindex="0" role="link" aria-label="${esc(v.title)}">
+      ${isMix(v) ? mixLayers(v) : ''}
       <div class="thumb">
         <img loading="lazy" decoding="async" src="${esc(v.thumb)}" alt="">
         ${opts.resume ? `<span class="play-ov">${icon('play', 30)}</span>` : ''}
+        ${isMix(v) ? `<span class="mix-badge">${icon('mix', 14)}Mix</span>` : ''}
         ${v.live ? '<span class="dur live"><i></i>EN VIVO</span>' : v.duration ? `<span class="dur">${esc(v.duration)}</span>` : ''}
         ${pr ? `<div class="prog"><i style="width:${pr.pct.toFixed(1)}%"></i></div>` : ''}
       </div>
@@ -227,6 +232,18 @@ function card(v, opts = {}) {
   if (img.complete) shown(); else { img.addEventListener('load', shown, { once: true }); img.addEventListener('error', shown, { once: true }); }
   return c;
 }
+
+/**
+ * Mixes y conciertos largos: pila con momentos del mismo video asomando detrás (las imágenes que
+ * YouTube saca de su mitad y de su final), como en Android.
+ */
+function mixLayers(v) {
+  const id = encodeURIComponent(v.id);
+  return `<div class="mix-layers" aria-hidden="true"><i style="background-image:url('https://i.ytimg.com/vi/${id}/hq3.jpg')"></i><i style="background-image:url('https://i.ytimg.com/vi/${id}/hq2.jpg')"></i></div>`;
+}
+// Un video que deja de poder mostrarse (restricción de edad o partes calladas por derechos) sale
+// de todo lo que está en pantalla, sin recargar
+onHidden((id) => document.querySelectorAll(`[data-vid="${CSS.escape(id)}"]`).forEach((n) => n.remove()));
 
 // Menú contextual de las tarjetas (⋮)
 let menuEl = null;
@@ -272,6 +289,7 @@ view.addEventListener('scroll', () => { if (menuEl && Math.abs(view.scrollTop - 
 
 function grid(videos, opts) {
   const g = el(`<div class="grid ${opts?.short ? 'grid-short' : ''}"></div>`);
+  videos = videos.filter(visible);
   videos.forEach((v) => g.appendChild(card(v, { ...opts, list: videos })));
   return g;
 }
@@ -290,7 +308,7 @@ function infinite(container, page, opts) {
     sentinel.innerHTML = `<div class="sk-grid">${skCards(4)}</div>`;
     try {
       const p = await more();
-      p.videos.filter((v) => !seen.has(v.id)).forEach((v) => { seen.add(v.id); g.appendChild(card(v, opts)); });
+      p.videos.filter((v) => !seen.has(v.id) && visible(v)).forEach((v) => { seen.add(v.id); g.appendChild(card(v, opts)); });
       more = p.more;
     } catch { more = null; }
     sentinel.innerHTML = '';
@@ -317,6 +335,7 @@ const section = (title, onMore, sub) => {
 function shelf(videos, opts = {}) {
   const wrap = el(`<div class="shelf-wrap at-start"><button class="sh-nav prev" aria-label="Anterior">${icon('first', 28)}</button><div class="shelf ${opts.cls || ''}"></div><button class="sh-nav next" aria-label="Siguiente">${icon('chevron', 28)}</button></div>`);
   const row = wrap.querySelector('.shelf');
+  videos = videos.filter(visible);
   videos.forEach((v) => row.appendChild(card(v, { ...opts, list: videos })));
   const upd = () => { wrap.classList.toggle('at-start', row.scrollLeft < 8); wrap.classList.toggle('at-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 8); };
   row.addEventListener('scroll', upd, { passive: true });
@@ -439,9 +458,207 @@ async function loadHome(cat) {
   return { videos: mixed, recent, more: () => YT.search(base[0]).then((p) => ({ videos: p.videos, more: p.more })) };
 }
 
+// ---------- Nuevo Inicio («Todo») ----------
+/**
+ * «Todo» del Inicio, como en Android: Seguir viendo, «Para ti» como carrusel infinito según lo que
+ * escuchas, y debajo Tendencias, Populares y Nuevos lanzamientos, cada uno con su fila de videos y
+ * de Shorts. Cada sección se pide recién cuando llegas a ella (así el Inicio abre rápido).
+ */
+function homeTodo(body) {
+  const offs = [];
+  // Para quien recién empieza: el Inicio se irá ajustando a sus gustos
+  if (!store.subs.length && store.history.length < 3) {
+    body.appendChild(el(`<div class="home-tip card-bg">${icon('sparkle', 22)}<div><b>Tu Inicio aprende de ti</b><span>Mira algunos videos y suscríbete a canales: el Inicio se irá ajustando a tus gustos.</span></div></div>`));
+  }
+  const cont = store.history.filter((x) => !x.short && progressOf(x) && visible(x)).slice(0, 12);
+  if (cont.length) {
+    body.appendChild(section('Seguir viendo', () => go('list', { kind: 'history', title: 'Historial' })));
+    body.appendChild(shelf(cont, { resume: true, cls: 'shelf-cont' }));
+  }
+  body.appendChild(section('Para ti', null, 'Según lo que escuchas'));
+  const car = forYouCarousel();
+  body.appendChild(car.el);
+  offs.push(car.stop);
+
+  const top = () => new Set(car.feed.items.slice(0, 10).map((p) => p.video.id));
+  const secs = [
+    ['trend', 'Tendencias', 'Lo que está sonando ahora', () => Promise.all([loadTrending()]).then(([t]) => splitSections({ trend: t.videos }, top()).trend)],
+    ['popular', 'Populares', 'Lo más visto del mes', () => Promise.all([loadTrending().catch(() => ({ videos: [] })), loadPopular()])
+      .then(([t, p]) => splitSections({ trend: t.videos, popular: p.videos }, top()).popular)],
+    ['new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([loadTrending().catch(() => ({ videos: [] })), loadPopular().catch(() => ({ videos: [] })), loadNew()])
+      .then(([t, p, n]) => splitSections({ trend: t.videos, popular: p.videos, new: n.videos }, top()).new)],
+  ];
+  const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); e.target._load(); } }), { root: view, rootMargin: '400px' });
+  offs.push(() => io.disconnect());
+  for (const [key, title, sub, load] of secs) {
+    const box = el(`<div class="home-sec" data-sec="${key}"></div>`);
+    box.appendChild(section(title, () => go('more', { cat: 'sec:' + key, title }), sub));
+    const holder = el(`<div class="sk-row">${skCards(5)}</div>`);
+    box.appendChild(holder);
+    const shortsBox = el('<div></div>');
+    box.appendChild(shortsBox);
+    body.appendChild(box);
+    box._load = () => {
+      load().then((list) => {
+        if (list.length) holder.replaceWith(shelf(list)); else box.remove();
+      }).catch(() => box.remove());
+      loadShortsRow(key).then((list) => {
+        if (list.length < 2) return;
+        shortsBox.appendChild(el(`<div class="section sub-sec"><div class="sec-t"><h2>${esc(SHORTS[key].title)}</h2></div></div>`));
+        shortsBox.appendChild(shelf(list.slice(0, 15), { short: true, cls: 'shelf-shorts' }));
+      }).catch(() => {});
+    };
+    io.observe(box);
+  }
+  // Tendencias se adelanta un poco después de «Para ti» (es lo primero que verás al bajar)
+  const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
+  offs.push(() => clearTimeout(pre));
+  return () => offs.forEach((f) => f());
+}
+
+/**
+ * Carrusel «Para ti»: tarjetas grandes que no se acaban. Estilo Expo: la del centro grande y a
+ * color; las de los lados más chicas y en gris. Se desliza con la rueda, las flechas o el teclado.
+ */
+function forYouCarousel() {
+  const wrap = el(`<div class="py-wrap at-start">
+      <button class="sh-nav prev" aria-label="Anterior">${icon('first', 28)}</button>
+      <div class="py" role="list" aria-label="Para ti"><div class="py-card py-sk"></div><div class="py-card py-sk"></div><div class="py-card py-sk"></div></div>
+      <button class="sh-nav next" aria-label="Siguiente">${icon('chevron', 28)}</button>
+    </div>`);
+  const row = wrap.querySelector('.py');
+  const nodes = new Map();
+  let first = true;
+  const feed = new ForYouFeed((items) => render(items));
+  const node = (p) => {
+    const v = p.video;
+    let n = nodes.get(v.id);
+    if (n) return n;
+    const meta = dot(v.channel, v.views, v.published, v.live ? '' : v.duration);
+    n = el(`<div class="py-card ${isMix(v) ? 'py-mix' : ''}" role="listitem" tabindex="0" data-vid="${esc(v.id)}" aria-label="${esc(v.title)}">
+        <img class="py-img" src="${esc(v.thumb)}" alt="" decoding="async">
+        <img class="py-gray" src="${esc(v.thumb)}" alt="" decoding="async">
+        <div class="py-dim"></div><div class="py-shade"></div>
+        ${isMix(v) ? `<span class="mix-badge">${icon('mix', 14)}Mix</span>` : ''}
+        ${v.duration && !v.live ? `<span class="dur">${esc(v.duration)}</span>` : ''}
+        <div class="py-info">
+          <div class="py-why">${icon('sparkle', 14)}<span>${esc(p.reason)}</span></div>
+          <div class="py-title">${esc(v.title)}</div>
+          <div class="py-meta" data-ch="${esc(v.channelId)}">${meta}</div>
+        </div>
+        <button class="iconbtn kebab py-kebab" title="Más acciones" aria-label="Más acciones" aria-haspopup="menu">${icon('dots', 20)}</button>
+      </div>`);
+    n.addEventListener('click', (e) => {
+      const k = e.target.closest('.kebab');
+      if (k) { e.stopPropagation(); openMenu(k, v, {}, n); return; }
+      const ch = e.target.closest('[data-ch]');
+      if (ch && ch.dataset.ch) { e.stopPropagation(); go('channel', { id: ch.dataset.ch }); return; }
+      // Una tarjeta de un lado primero pasa al centro; la del centro se reproduce
+      if (centered() !== n) { center(n); return; }
+      go('watch', { v });
+    });
+    n.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === n) go('watch', { v }); });
+    n.querySelector('.py-img').addEventListener('error', function () { if (!this.src.includes('hqdefault')) { this.src = `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`; n.querySelector('.py-gray').src = this.src; } }, { once: true });
+    // Si el mouse se queda un momento, se prepara su ficha (al hacer clic abre casi al instante)
+    let t = 0;
+    n.addEventListener('mouseenter', () => { t = setTimeout(() => YT.warm(v.id), 350); });
+    n.addEventListener('mouseleave', () => clearTimeout(t));
+    nodes.set(v.id, n);
+    return n;
+  };
+  const cards = () => [...row.querySelectorAll('.py-card[data-vid]')];
+  const centered = () => {
+    const mid = row.scrollLeft + row.clientWidth / 2;
+    let best = null; let bd = Infinity;
+    for (const c of cards()) { const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = c; } }
+    return best;
+  };
+  const center = (c, smooth = true) => {
+    if (!c) return;
+    row.scrollTo({ left: c.offsetLeft + c.offsetWidth / 2 - row.clientWidth / 2, behavior: smooth ? 'smooth' : 'auto' });
+  };
+  // Estilo Expo: cada tarjeta encoge y se vuelve gris según cuánto se aleja del centro
+  let raf = 0;
+  const paint = () => {
+    raf = 0;
+    const mid = row.scrollLeft + row.clientWidth / 2;
+    const list = cards();
+    let ci = 0; let bd = Infinity;
+    list.forEach((c, i) => {
+      const w = c.offsetWidth + 14;
+      const off = (c.offsetLeft + c.offsetWidth / 2 - mid) / w;
+      if (Math.abs(off) < bd) { bd = Math.abs(off); ci = i; }
+      if (Math.abs(off) > 2.5) return;
+      const f = Math.max(-1, Math.min(1, off));
+      c.style.setProperty('--f', f.toFixed(3));
+      c.style.setProperty('--af', Math.abs(f).toFixed(3));
+    });
+    feed.position = ci;
+    wrap.classList.toggle('at-start', row.scrollLeft < 8);
+    wrap.classList.toggle('at-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 8);
+    // Cerca del final llegan más: el carrusel no se acaba
+    if (list.length && ci >= list.length - 4) feed.loadMore();
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
+  row.addEventListener('scroll', schedule, { passive: true });
+  addEventListener('resize', schedule);
+  // La rueda del mouse (vertical) también pasa las tarjetas cuando el puntero está sobre el carrusel
+  row.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const c = centered(); if (!c) return;
+    const now = Date.now(); if (now < (row._lock || 0)) { e.preventDefault(); return; }
+    const list = cards(); const i = list.indexOf(c) + (e.deltaY > 0 ? 1 : -1);
+    if (i < 0 || i >= list.length) return;
+    e.preventDefault(); row._lock = now + 350; center(list[i]);
+  }, { passive: false });
+  const step = (d) => { const list = cards(); const i = list.indexOf(centered()) + d; if (list[i]) center(list[i]); };
+  wrap.querySelector('.prev').onclick = () => step(-1);
+  wrap.querySelector('.next').onclick = () => step(1);
+  row.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); step(1); setTimeout(() => centered()?.focus({ preventScroll: true }), 350); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); setTimeout(() => centered()?.focus({ preventScroll: true }), 350); }
+  });
+
+  function render(items) {
+    if (!items.length) {
+      if (feed.error && !feed.loading) {
+        row.innerHTML = '';
+        const box = el(errorBox(new Error(feed.error)));
+        box.querySelector('.retry').onclick = () => feed.start();
+        row.appendChild(box);
+      }
+      return;
+    }
+    const keep = first ? null : centered();
+    const keepId = keep && keep.dataset.vid;
+    const before = keep ? keep.offsetLeft - row.scrollLeft : 0;
+    row.querySelectorAll('.py-sk, .empty').forEach((x) => x.remove());
+    const ids = new Set(items.map((p) => p.video.id));
+    for (const [id, n] of nodes) if (!ids.has(id)) { n.remove(); nodes.delete(id); }
+    // Se reutilizan las tarjetas que ya estaban (solo se crean las nuevas)
+    let prev = null;
+    for (const p of items) {
+      const n = node(p);
+      const want = prev ? prev.nextSibling : row.firstChild;
+      if (want !== n) row.insertBefore(n, want);
+      prev = n;
+    }
+    let sk = row.querySelector('.py-more');
+    if (feed.loading && !sk) row.appendChild(el('<div class="py-card py-sk py-more"></div>'));
+    else if (!feed.loading && sk) sk.remove();
+    if (first) { first = false; requestAnimationFrame(() => { center(row.querySelector('.py-card[data-vid]'), false); paint(); }); return; }
+    // La tarjeta que estabas viendo se queda en su lugar aunque entren videos antes o después
+    if (keepId && nodes.get(keepId)) row.scrollLeft = nodes.get(keepId).offsetLeft - before;
+    schedule();
+  }
+  feed.start();
+  return { el: wrap, feed, stop: () => { feed.destroy(); removeEventListener('resize', schedule); } };
+}
+
 const routes = {
   async home(v, { cat = 'todo' }) {
     v.appendChild(catChips(cat));
+    if (cat === 'todo') { const body = el('<div class="home"></div>'); v.appendChild(body); return homeTodo(body); }
     const body = el(`<div class="home">${skeleton('home')}</div>`);
     v.appendChild(body);
     const p = await loadHome(cat);
@@ -449,36 +666,19 @@ const routes = {
     const vids = p.videos;
     if (vids.length < 12) return infinite(body, p);
     body.appendChild(hero(vids.slice(0, 5)));
-    if (cat !== 'todo') {
-      const title = 'Lo más visto · ' + catLabel(cat);
-      body.appendChild(section(title, () => go('more', { cat, title })));
-      body.appendChild(shelf(vids.slice(5, 13)));
-      body.appendChild(section('Más de ' + catLabel(cat)));
-      return infinite(body, { videos: vids.slice(13), more: p.more });
-    }
-    // Continuar viendo: videos con posición guardada
-    const cont = store.history.filter((x) => !x.short && progressOf(x)).slice(0, 12);
-    if (cont.length) {
-      body.appendChild(section('Continuar viendo', () => go('list', { kind: 'history', title: 'Historial' })));
-      body.appendChild(shelf(cont, { resume: true, cls: 'shelf-cont' }));
-    }
-    body.appendChild(section('Tendencias para ti', () => go('more', { cat, title: 'Tendencias para ti' }), 'Según lo que ves y buscas'));
-    body.appendChild(shelf(vids.slice(5, 17)));
-    body.appendChild(discover());
-    const recent = (p.recent || []).slice(0, 12);
-    if (recent.length) {
-      body.appendChild(section('Novedades de tus suscripciones', () => go('subs')));
-      body.appendChild(shelf(recent));
-    }
-    const shown = new Set(recent.map((x) => x.id));
-    body.appendChild(section('Recomendado para ti'));
-    return infinite(body, { videos: vids.slice(17).filter((x) => !shown.has(x.id)), more: p.more });
+    const title = 'Lo más visto · ' + catLabel(cat);
+    body.appendChild(section(title, () => go('more', { cat, title })));
+    body.appendChild(shelf(vids.slice(5, 13)));
+    body.appendChild(section('Más de ' + catLabel(cat)));
+    return infinite(body, { videos: vids.slice(13), more: p.more });
   },
 
   async more(v, { cat, title }) {
     v.appendChild(el(`<h1 class="page-title">${esc(title)}</h1>`));
     const body = el(`<div>${skeleton('grid')}</div>`);
     v.appendChild(body);
+    const sec = { 'sec:trend': loadTrending, 'sec:popular': loadPopular, 'sec:new': loadNew }[cat];
+    if (sec) { const p = await sec(); body.innerHTML = ''; return infinite(body, { videos: p.videos, more: null }); }
     if (cat !== 'todo') { const p = await YT.category(cat); body.innerHTML = ''; return infinite(body, p); }
     const queries = ['música 2026', 'videojuegos', 'tendencias perú', 'podcast', 'deportes resumen'];
     const lists = await Promise.all(queries.map((q) => YT.search(q).catch(() => ({ videos: [] }))));
@@ -546,7 +746,7 @@ const routes = {
     v.appendChild(g);
   },
 
-  async watch(v, { v: video }) {
+  async watch(v, { v: video, auto: byAutoplay }) {
     v.innerHTML = `
       <div class="watch">
         <div class="watch-main">
@@ -570,7 +770,11 @@ const routes = {
     }
     popts.onClose = () => back();
     popts.onTitle = () => info.querySelector('.desc')?.classList.add('open');
-    popts.onEnded = () => { if (store.settings.autoplay && nextVideo) go('watch', { v: nextVideo }, false); };
+    popts.onEnded = () => { if (store.settings.autoplay && nextVideo) go('watch', { v: nextVideo, auto: true }, false); };
+    // Con restricción de edad no se puede ver: si llegó solo (reproducción automática), pasa al siguiente
+    let blocked = false;
+    const skipBlocked = () => { if (blocked && byAutoplay && nextVideo) setTimeout(() => { if (current?.params?.v?.id === video.id) go('watch', { v: nextVideo, auto: true }, false); }, 2500); };
+    popts.onUnplayable = () => { blocked = true; skipBlocked(); };
     // Anterior / siguiente en el reproductor
     if (trail[trail.length - 1]?.id !== video.id) trail.push(video);
     if (trail.length > 30) trail.shift();
@@ -591,9 +795,16 @@ const routes = {
     }
     full = { ...video, title: details.title || video.title, channel: details.channel || video.channel, channelId: details.channelId || video.channelId, avatar: details.avatar || video.avatar, seconds: details.seconds || video.seconds };
     addHistory(full);
+    // Lo relacionado alimenta «Para ti» del Inicio («Porque escuchaste…»)
+    addListening(full, details.related);
+    // Mixes con partes calladas por derechos y videos con restricción de edad no aparecen;
+    // los mixes largos de «A continuación» se revisan primero
+    const related = details.related.filter(visible);
+    Audio.enqueue(related.slice(0, 10), true);
     const watched = new Set(store.history.slice(0, 50).map((x) => x.id));
-    nextVideo = details.related.find((r) => !watched.has(r.id)) || details.related[0] || null;
+    nextVideo = related.find((r) => !watched.has(r.id) && homeReady(r)) || related.find((r) => homeReady(r)) || null;
     p.setNav?.({ next: !!nextVideo });
+    skipBlocked();
 
     const likes = details.likes >= 0 ? Intl.NumberFormat('es', { notation: 'compact' }).format(details.likes + (isLiked(video.id) ? 1 : 0)) : '';
     info.innerHTML = `
@@ -661,9 +872,9 @@ const routes = {
     };
     paintAuto();
     const rel = v.querySelector('.related');
-    details.related.forEach((r) => {
+    related.forEach((r) => {
       // Fila enfocable con Tab y abrible con Enter o Espacio (antes solo con el mouse)
-      const row = el(`<div class="rel" role="link" tabindex="0"><div class="thumb"><img loading="lazy" src="${esc(r.thumb)}">${r.duration ? `<span class="dur">${esc(r.duration)}</span>` : ''}</div><div class="txt"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.channel)}</div><div class="sub">${dot(r.views, r.published)}</div></div></div>`);
+      const row = el(`<div class="rel" role="link" tabindex="0" data-vid="${esc(r.id)}"><div class="thumb"><img loading="lazy" src="${esc(r.thumb)}">${r.duration ? `<span class="dur">${esc(r.duration)}</span>` : ''}</div><div class="txt"><div class="title">${esc(r.title)}</div><div class="sub">${esc(r.channel)}</div><div class="sub">${dot(r.views, r.published)}</div></div></div>`);
       row.onclick = () => go('watch', { v: r }, false);
       row.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); } };
       rel.appendChild(row);
@@ -696,7 +907,7 @@ const routes = {
         <button class="sa save">${icon('playlistAdd', 26)}<span>Guardar</span></button>
       </div></div>
       <div class="short-nav"><button class="glass up" title="Anterior (↑)">${icon('down', 30)}</button><button class="glass dn" title="Siguiente (↓)">${icon('down', 30)}</button></div></div>`;
-    let items = list && list.length ? list.filter((x) => x.short) : [];
+    let items = list && list.length ? list.filter((x) => x.short && visible(x)) : [];
     if (start && !items.some((x) => x.id === start.id)) items.unshift(start);
     let idx = Math.max(0, items.findIndex((x) => x.id === start?.id));
     const topics = [...interests(4), 'música', 'humor', 'fútbol', 'baile', 'recetas', 'viral'];
@@ -705,7 +916,7 @@ const routes = {
       const q = topics[round++ % topics.length];
       const more = await YT.shorts(q).catch((e) => { YT.debug.push('shorts ' + q + ': ' + e.message); return []; });
       const seen = new Set(items.map((x) => x.id));
-      items.push(...more.filter((x) => !seen.has(x.id)).sort(() => Math.random() - 0.5));
+      items.push(...more.filter((x) => !seen.has(x.id) && visible(x)).sort(() => Math.random() - 0.5));
     };
     // Probamos varios temas hasta encontrar Shorts
     for (let tries = 0; !items.length && tries < 5; tries++) { v.querySelector('.short-info').innerHTML = loading(); await loadMore(); }
@@ -976,7 +1187,22 @@ async function checkUpdate(manual) {
 }
 
 // Acceso para pruebas automáticas
-window.__vt = { go, debug: () => YT.debug, mini: () => !!mini, history: () => store.history, savePosition };
+window.__vt = {
+  go, debug: () => YT.debug, mini: () => !!mini, history: () => store.history, savePosition,
+  // Revisa el audio del primer mix largo de una búsqueda (prueba de la revisión de silencios)
+  async probeAudio(q) {
+    const p = await YT.search(q);
+    const v = p.videos.find((x) => (x.seconds || 0) >= 600 && !x.live);
+    if (!v) return { error: 'sin mix largo' };
+    const t = Date.now();
+    // En la prueba no se espera al video que esté sonando
+    const room = Audio.playback.room;
+    Audio.playback.room = () => true;
+    const verdict = await YT.withTimeout(Audio.checkNow(v.id).catch((e) => 'error: ' + e.message), 120000, 'tiempo agotado');
+    Audio.playback.room = room;
+    return { id: v.id, title: v.title, verdict, ms: Date.now() - t };
+  },
+};
 
 // ---------- Arranque ----------
 (async () => {

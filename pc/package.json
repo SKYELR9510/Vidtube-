@@ -9,7 +9,8 @@
   "scripts": {
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
-    "dist": "node build.mjs && electron-builder --win nsis --publish never"
+    "dist": "node build.mjs && electron-builder --win nsis --publish never",
+    "test": "node --test test/homemix.test.mjs test/audiocheck.test.mjs"
   },
   "dependencies": {},
   "devDependencies": {

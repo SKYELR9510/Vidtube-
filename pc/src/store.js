@@ -65,7 +65,7 @@ export function addHistory(v) {
   emit();
 }
 export function removeHistory(id) { write('history', store.history.filter((x) => x.id !== id)); emit(); }
-export function clearHistory() { write('history', []); write('searches', []); write('positions', {}); emit(); }
+export function clearHistory() { write('history', []); write('searches', []); write('positions', {}); write('listening', []); emit(); }
 
 function toggleIn(key, v) {
   const list = read(key, []);
@@ -136,4 +136,49 @@ export function interests(max = 5) {
   store.searches.slice(0, 12).forEach((s, i) => counts.set(s, (counts.get(s) || 0) + 6 - Math.min(i, 5)));
   store.history.slice(0, 60).forEach((v) => { if (v.channel) counts.set(v.channel, (counts.get(v.channel) || 0) + 1); });
   return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, max).map(([q]) => q);
+}
+
+// ---------- Lo que escuchas («Para ti» del Inicio) ----------
+// Grupos de videos relacionados a lo último que viste, cada uno con el título del video del que
+// salió (para «Porque escuchaste…»). Del más nuevo al más viejo, como en Android.
+const listenListeners = new Set();
+/** Avisa cada vez que escuchas algo nuevo (el carrusel «Para ti» se pone al día). */
+export const onListening = (fn) => { listenListeners.add(fn); return () => listenListeners.delete(fn); };
+export function addListening(from, related) {
+  if (!store.settings.saveHistory || !from) return;
+  const batch = (related || []).filter((v) => v && !v.live && !v.short && v.seconds !== 0).slice(0, 15).map(slim);
+  if (!batch.length) return;
+  const rest = read('listening', []).filter((b) => b.fromId !== from.id);
+  write('listening', [{ from: from.title || '', fromId: from.id, list: batch }, ...rest].slice(0, 12));
+  listenListeners.forEach((f) => f());
+}
+export const listening = () => read('listening', []).map((b) => ({ from: b.from || null, list: b.list || [] }));
+
+// ---------- Videos que no se pueden ver (restricción de edad) ----------
+// YouTube solo los entrega con una cuenta iniciada; Vidtube no inicia sesión. En cuanto se
+// descubre uno, deja de aparecer en todas las listas.
+const hiddenListeners = new Set();
+/** Avisa cuando un video deja de poder mostrarse (para quitarlo de lo que está en pantalla). */
+export const onHidden = (fn) => { hiddenListeners.add(fn); return () => hiddenListeners.delete(fn); };
+export const emitHidden = (id) => hiddenListeners.forEach((f) => f(id));
+export const isUnplayable = (id) => idsOf('unplayable').has(id);
+export function markUnplayable(id) {
+  if (!id || isUnplayable(id)) return;
+  write('unplayable', [{ id }, ...read('unplayable', [])].slice(0, 3000));
+  emitHidden(id);
+}
+/** ¿YouTube pide iniciar sesión para confirmar la edad? */
+export function isAgeRestricted(e) {
+  const m = String((e && (e.message || (e.details && e.details.join(' ')))) || e || '').toLowerCase();
+  return /confirm your age|age-restricted|age restricted|inappropriate for some users|inapropiado para algunos usuarios|confirmar? tu edad|restricci[oó]n de edad/.test(m);
+}
+
+// ---------- Revisión de audio (partes calladas por derechos de autor) ----------
+/** Resultado guardado de cada mix revisado: 'muted' (tiene partes calladas) u 'ok'. */
+export const audioVerdict = (id) => read('audiocheck', {})[id];
+export function setAudioVerdict(id, verdict) {
+  const all = { ...read('audiocheck', {}), [id]: verdict };
+  const keys = Object.keys(all);
+  if (keys.length > 3000) keys.slice(0, keys.length - 3000).forEach((k) => delete all[k]);
+  write('audiocheck', all);
 }
