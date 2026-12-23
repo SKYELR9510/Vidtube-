@@ -304,12 +304,15 @@ fun VideoShelf(
 ) {
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val cardW = Adaptive.shelfCardWidth(screenW, if (resume) 240 else 220).dp
+    // Si en la fila hay algún mix, todas las tarjetas dejan el lugar de su pila (quedan alineadas)
+    val anyMix = remember(videos) { videos.any { isMix(it) } }
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(videos, key = { it.url }) { v ->
             Column(Modifier.width(cardW).clip(RoundedCornerShape(14.dp)).clickable { onVideo(v) }) {
+                if (anyMix) { if (isMix(v)) MixLayers(v, 12.dp) else Spacer(Modifier.height(MixStackHeight)) }
                 // Miniatura limpia: duración y barra de progreso coral en el borde inferior
                 Thumbnail(v, Modifier.fillMaxWidth().aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
                 Row(Modifier.padding(top = VSpace.xs)) {

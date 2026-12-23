@@ -37,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -214,7 +215,8 @@ private fun ShelfSkeleton() {
 fun ForYouCarousel(feed: ForYouFeed, onVideo: (VideoItem) -> Unit, onChannel: (String) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val cardW = (screenW - 56).coerceIn(240, 560).dp
+    // Estilo Expo: la del centro grande y a color; las de los lados más chicas y en gris
+    val cardW = (screenW - 72).coerceIn(240, 560).dp
     val sidePad = ((screenW.dp - cardW) / 2).coerceAtLeast(12.dp)
     val items = feed.items
 
@@ -281,7 +283,7 @@ fun ForYouCarousel(feed: ForYouFeed, onVideo: (VideoItem) -> Unit, onChannel: (S
             // Cerca del final llegan más: el carrusel no se acaba
             if (i >= items.size - 4) LaunchedEffect(items.size) { feed.loadMore() }
             ForYouCard(
-                p, cardW,
+                p, cardW, state, "py:" + p.video.url,
                 onPlay = { com.silva.vidtube.player.PreviewPlayer.stop(); onVideo(p.video) },
                 onChannel = onChannel,
             )
@@ -314,12 +316,29 @@ private fun CarouselSkeleton(cardW: Dp, sidePad: Dp) {
 
 /** Tarjeta del carrusel: miniatura grande con el título encima y por qué te la recomendamos. */
 @Composable
-private fun ForYouCard(pick: HomeMix.Pick, width: Dp, onPlay: () -> Unit, onChannel: (String) -> Unit) {
+private fun ForYouCard(
+    pick: HomeMix.Pick,
+    width: Dp,
+    state: androidx.compose.foundation.lazy.LazyListState,
+    key: String,
+    onPlay: () -> Unit,
+    onChannel: (String) -> Unit,
+) {
     val v = pick.video
     Box(
         Modifier
             .width(width)
             .aspectRatio(16f / 9f)
+            // Estilo Expo: todo se calcula al dibujar (deslizar no vuelve a armar la tarjeta)
+            .graphicsLayer {
+                val off = state.expoOffset(key)
+                val f = kotlin.math.abs(off)
+                val scale = 1f - EXPO_SHRINK * f
+                scaleX = scale
+                scaleY = scale
+                // Se acerca al centro lo que encoge: el espacio entre tarjetas no crece
+                translationX = -off * size.width * EXPO_SHRINK / 2f
+            }
             .clip(RoundedCornerShape(18.dp))
             .background(VColors.Chip)
             .clickable(onClickLabel = "Reproducir ${v.title}", onClick = onPlay)
@@ -330,6 +349,19 @@ private fun ForYouCard(pick: HomeMix.Pick, width: Dp, onPlay: () -> Unit, onChan
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
+        // La misma imagen en gris encima, más visible cuanto más lejos del centro
+        coil.compose.AsyncImage(
+            model = v.thumbnail,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(GRAY),
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = kotlin.math.abs(state.expoOffset(key)) },
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer { alpha = 0.45f * kotlin.math.abs(state.expoOffset(key)) }
+                .background(Color.Black)
+        )
         PreviewSurface(v.url)
         Box(
             Modifier.fillMaxSize().background(
@@ -339,7 +371,11 @@ private fun ForYouCard(pick: HomeMix.Pick, width: Dp, onPlay: () -> Unit, onChan
                 )
             )
         )
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+        Column(
+            Modifier.align(Alignment.BottomStart)
+                .graphicsLayer { alpha = 1f - 0.6f * kotlin.math.abs(state.expoOffset(key)) }
+                .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AutoAwesome, null, tint = Color(0xFFFF875E), modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(5.dp))
@@ -376,4 +412,21 @@ private fun ForYouCard(pick: HomeMix.Pick, width: Dp, onPlay: () -> Unit, onChan
             VideoMenu(v, onChannel)
         }
     }
+}
+
+/** Cuánto encoge una tarjeta de los lados en el estilo Expo. */
+private const val EXPO_SHRINK = 0.16f
+
+private val GRAY = androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }
+
+/**
+ * Dónde está la tarjeta respecto del centro del carrusel: 0 en el centro, -1 una tarjeta a la
+ * izquierda, 1 una a la derecha (y más allá, igual 1). Solo lee la posición del carrusel.
+ */
+private fun androidx.compose.foundation.lazy.LazyListState.expoOffset(key: Any): Float {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return 1f
+    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+    val itemCenter = item.offset + item.size / 2f
+    return ((itemCenter - center) / (item.size + 1f)).coerceIn(-1f, 1f)
 }
