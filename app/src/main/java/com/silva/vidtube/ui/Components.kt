@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -162,6 +163,7 @@ fun Thumbnail(video: VideoItem, modifier: Modifier = Modifier, rounded: Dp = 0.d
         )
         val progress = progressOf(video)
         val bottom = if (progress != null) 10.dp else 6.dp
+        if (isMix(video)) MixBadge(smallBadge, Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = bottom))
         if (video.isLive) {
             LiveBadge(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = bottom))
         } else {
@@ -267,9 +269,13 @@ fun VideoCard(
             .clickable(onClick = onClick)
             .padding(top = VSpace.xxs)
     ) {
-        Box(Modifier.padding(horizontal = VSpace.sm).fillMaxWidth().aspectRatio(16f / 9f)) {
-            Thumbnail(video, Modifier.fillMaxSize(), rounded = 14.dp)
-            if (preview) PreviewSurface(video.url)
+        Column(Modifier.padding(horizontal = VSpace.sm).fillMaxWidth()) {
+            // Mixes y conciertos largos: pila con momentos del mismo video asomando detrás
+            if (isMix(video)) MixLayers(video, 14.dp)
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                Thumbnail(video, Modifier.fillMaxSize(), rounded = 14.dp)
+                if (preview) PreviewSurface(video.url)
+            }
         }
         // Mismo margen izquierdo que la miniatura: el avatar queda alineado con su borde
         Row(Modifier.padding(start = VSpace.sm, top = VSpace.sm, bottom = VSpace.lg)) {
@@ -310,9 +316,61 @@ fun VideoCard(
     }
 }
 
+/** ¿Se muestra como pila? Mixes y conciertos largos (como las listas en YouTube). */
+fun isMix(video: VideoItem): Boolean = com.silva.vidtube.data.AudioCheck.isCandidate(video)
+
+/** Alto de la pila que asoma sobre la miniatura de un mix. */
+val MixStackHeight = 14.dp
+
+/**
+ * Las dos capas que asoman detrás de la miniatura de un mix. En vez de bordes lisos (YouTube),
+ * muestran momentos del mismo video (las imágenes que YouTube saca de su mitad y de su final).
+ */
+@Composable
+fun MixLayers(video: VideoItem, rounded: Dp) {
+    val id = com.silva.vidtube.data.SponsorBlock.videoId(video.url)
+    val top = RoundedCornerShape(topStart = rounded, topEnd = rounded)
+    Box(
+        Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(MixStackHeight / 2)
+            .clip(top).background(Color(0xFF3A3F4C))
+    ) {
+        if (id != null) AsyncImage(
+            model = "https://i.ytimg.com/vi/$id/hq3.jpg", contentDescription = null,
+            contentScale = ContentScale.Crop, alpha = 0.55f, modifier = Modifier.fillMaxSize(),
+        )
+    }
+    Box(
+        Modifier.padding(horizontal = 9.dp).fillMaxWidth().height(MixStackHeight / 2)
+            .clip(top).background(Color(0xFF5A6070))
+    ) {
+        if (id != null) AsyncImage(
+            model = "https://i.ytimg.com/vi/$id/hq2.jpg", contentDescription = null,
+            contentScale = ContentScale.Crop, alpha = 0.8f, modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun MixBadge(small: Boolean, modifier: Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(Color(0xCC07080B))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = Color.White,
+            modifier = Modifier.size(if (small) 13.dp else 14.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Text("Mix", color = Color.White, style = VType.Label.copy(fontSize = if (small) 11.sp else 12.sp))
+    }
+}
+
 /** Video sin sonido encima de la miniatura (aparece cuando ya hay imagen). */
 @Composable
-private fun PreviewSurface(url: String) {
+internal fun PreviewSurface(url: String) {
     val target by com.silva.vidtube.player.PreviewPlayer.target.collectAsState()
     val showing by com.silva.vidtube.player.PreviewPlayer.showing.collectAsState()
     if (target != url) return

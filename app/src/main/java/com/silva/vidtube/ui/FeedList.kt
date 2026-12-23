@@ -77,12 +77,14 @@ fun FeedList(
     // ocultan en todas las listas. En el Inicio, un mix largo aparece recién cuando se revisó.
     val mutedAudio by com.silva.vidtube.data.AudioCheck.muted.collectAsState()
     val clearedAudio by com.silva.vidtube.data.AudioCheck.cleared.collectAsState()
+    // Videos con restricción de edad (YouTube pide iniciar sesión): no se muestran en ninguna lista
+    val unplayable by com.silva.vidtube.data.Unplayable.hidden.collectAsState()
     /** Lo que se acaba de quitar: deja un aviso con «Deshacer» en su lugar. */
     val justRemoved = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     // Se recalculan solo cuando cambia la lista (no en cada recomposición)
     val items = paged.items
-    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, clearedAudio, home != null, filterKey) {
-        val base = items.drop(skip)
+    val shown = androidx.compose.runtime.remember(items, skip, hidden, blocked, mutedAudio, clearedAudio, unplayable, home != null, filterKey) {
+        val base = items.drop(skip).filter { e -> e !is FeedEntry.Video || e.video.url !in unplayable }
         val allowed = if (home == null) base.filter { e -> e !is FeedEntry.Video || e.video.url !in mutedAudio }
         else base.filter { e ->
             e !is FeedEntry.Video || e.key in justRemoved || (
@@ -239,7 +241,7 @@ fun FeedList(
 
 /** Fila de Shorts del Inicio (tarjetas verticales que abren la pestaña Shorts en ese video). */
 @Composable
-private fun ShortsShelf(home: HomeTools) {
+internal fun ShortsShelf(home: HomeTools, title: String = "Shorts") {
     Column(Modifier.fillMaxWidth().padding(bottom = VSpace.md)) {
         Row(
             Modifier.fillMaxWidth().padding(start = VSpace.md, end = VSpace.xs),
@@ -247,7 +249,7 @@ private fun ShortsShelf(home: HomeTools) {
         ) {
             Icon(androidx.compose.material.icons.Icons.Filled.Bolt, null, tint = VColors.Coral, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Shorts", color = VColors.Text, style = VType.Headline, modifier = Modifier.weight(1f))
+            Text(title, color = VColors.Text, style = VType.Headline, modifier = Modifier.weight(1f))
             androidx.compose.material3.TextButton(onClick = home.onAllShorts) {
                 Text("Ver todos", color = VColors.Secondary)
             }

@@ -112,6 +112,13 @@ object AutoQueue {
         }
     }
 
+    /** Quita los que YouTube no deja ver sin iniciar sesión (también los tuyos: no se pueden ver). */
+    fun dropUnplayable(hidden: Set<String>) {
+        if (_items.value.any { it.video.url in hidden }) {
+            _items.value = _items.value.filter { it.video.url !in hidden }
+        }
+    }
+
     fun clearAuto() {
         _items.value = _items.value.filter { it.mine }
     }

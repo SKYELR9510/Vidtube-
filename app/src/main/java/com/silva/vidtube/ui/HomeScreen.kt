@@ -137,6 +137,10 @@ suspend fun loadChip(id: String): PagedResult = Library.awaitLoaded().let { load
 
 private suspend fun loadChipNow(id: String): PagedResult = when {
     id == "tvabierta" -> PagedResult(emptyList(), null)
+    // «Ver todo» de las secciones del Inicio
+    id == "sec:tendencias" -> loadAllTrending()
+    id == "sec:populares" -> loadPopular()
+    id == "sec:nuevos" -> loadNewReleases()
     id.startsWith("i:") -> Repository.freshSearch(id.removePrefix("i:"))
     // Tus feeds: lo más reciente del tema que escribiste (y si hay poco, la búsqueda normal)
     id.startsWith("f:") -> {
@@ -179,97 +183,33 @@ class HomeViewModel : ViewModel() {
     var selected by mutableStateOf("todo")
     var chips by mutableStateOf(buildHomeChips())
     var updateChecked = false
-    /** Lo nuevo de tus suscripciones (fila "Novedades de tus suscripciones"). */
-    var recentSubs by mutableStateOf<List<VideoItem>>(emptyList())
     private val lists = HashMap<String, Paged>()
-    /** Fila de Shorts que se intercala en «Todo». */
-    var shorts by mutableStateOf<List<VideoItem>>(emptyList())
-    private var shortsLoaded = false
 
-    fun loadShortsIfNeeded() {
-        if (shortsLoaded) return
-        shortsLoaded = true
-        viewModelScope.launch {
-            Library.awaitLoaded()
-            val topic = Library.interests(1).firstOrNull()?.query ?: "viral"
-            val list = runCatching { Repository.shortsSearch(topic) }.getOrDefault(emptyList())
-                .ifEmpty { runCatching { Repository.shortsSearch("viral") }.getOrDefault(emptyList()) }
-            shorts = list.filter { com.silva.vidtube.data.HomePrefs.allowed(it) }.distinctBy { it.url }.take(10)
-            if (shorts.isEmpty()) shortsLoaded = false
-        }
+    /** «Para ti»: carrusel infinito según lo que escuchas. */
+    val forYou = ForYouFeed(viewModelScope)
+    /** Secciones de «Todo» (cada una se pide al llegar a ella y queda guardada para la próxima vez). */
+    val trendVideos = Paged(viewModelScope, cacheKey = "home:sec:tendencias") { loadAllTrending() }
+    val popularVideos = Paged(viewModelScope, cacheKey = "home:sec:populares") { loadPopular() }
+    val newVideos = Paged(viewModelScope, cacheKey = "home:sec:nuevos") { loadNewReleases() }
+    private val shortsRows = ShortsKind.entries.associateWith { k ->
+        Paged(viewModelScope, cacheKey = "home:shorts:" + k.name.lowercase()) { loadShortsRow(k) }
+    }
+    fun shortsRow(kind: ShortsKind): Paged = shortsRows.getValue(kind)
+
+    /** Deslizar hacia abajo en «Todo»: se renueva el carrusel y las secciones que ya se vieron. */
+    var todoRefreshing by mutableStateOf(false)
+    fun refreshTodo() {
+        todoRefreshing = true
+        com.silva.vidtube.data.Repository.clearSubscriptionCache()
+        forYou.refresh()
+        (listOf(trendVideos, popularVideos, newVideos) + shortsRows.values).forEach { if (it.loaded) it.refresh() }
     }
 
     /** Un feed propio cambió o se borró: se vuelve a cargar desde cero. */
     fun forget(id: String) { lists.remove(id) }
 
     fun list(id: String): Paged = lists.getOrPut(id) {
-        Paged(viewModelScope, cacheKey = if (id == "tvabierta") null else "home:$id") {
-            if (id == "todo") loadMix() else loadChip(id)
-        }
-    }
-
-    /**
-     * "Todo" = Para ti: recomendaciones según lo que has visto + videos nuevos de tus
-     * suscripciones + algunas tendencias para descubrir cosas nuevas.
-     */
-    private suspend fun loadMix(): PagedResult = coroutineScope {
-        // Suscripciones, historial e intereses se leen del disco en segundo plano al abrir la app
-        Library.awaitLoaded()
-        // Cada parte tiene un tiempo máximo: si algo tarda, se muestra lo que ya llegó
-        val subsJob = async {
-            withTimeoutOrNull(7_000) {
-                runCatching { Repository.subscriptionFeed(Library.subscriptions.value.take(40)) }.getOrNull()
-            }.orEmpty()
-        }
-        // Las tendencias son relleno: no se espera tanto por ellas como por lo personal
-        val musicJob = async {
-            withTimeoutOrNull(3_500) { runCatching { Repository.kiosk("trending_music") } }
-                ?: Result.failure(Exception("Sin respuesta"))
-        }
-        val gamingJob = async {
-            withTimeoutOrNull(3_500) { runCatching { Repository.kiosk("trending_gaming") } }
-                ?: Result.failure(Exception("Sin respuesta"))
-        }
-
-        // Lo más reciente de tus 2 temas principales (últimos ~4 meses)
-        val freshJobs = Library.interests(2).map { interest ->
-            async {
-                (withTimeoutOrNull(7_000) { runCatching { Repository.freshSearch(interest.query, maxAgeDays = 120).items }.getOrNull() }).orEmpty()
-                    .map { e -> if (e is FeedEntry.Video) e.copy(reason = "Porque te interesa «${interest.label}»") else e }
-            }
-        }
-
-        val watched = Library.history.value.map { it.url }.toHashSet()
-        val forYou = Library.forYou(System.currentTimeMillis()).map { FeedEntry.Video(it, "Parecido a lo que viste") }
-        val fresh = freshJobs.map { it.await() }.reduceOrNull { a, b -> interleave(a, b) }.orEmpty()
-            .filter { e -> e !is FeedEntry.Video || e.video.url !in watched }
-        val subsAll = subsJob.await().filter { it.url !in watched && !it.isShort }
-        recentSubs = subsAll.take(12)
-        val subs = subsAll.take(40).map { FeedEntry.Video(it, "De tus suscripciones") }
-        val music = musicJob.await()
-        val gaming = gamingJob.await()
-        val trending = interleave(music.getOrNull()?.items.orEmpty(), gaming.getOrNull()?.items.orEmpty())
-            .map { e -> if (e is FeedEntry.Video) e.copy(reason = "Tendencia") else e }
-
-        if (forYou.isEmpty() && subs.isEmpty() && trending.isEmpty() && fresh.isEmpty()) {
-            throw music.exceptionOrNull() ?: gaming.exceptionOrNull() ?: Exception("Sin contenido")
-        }
-        // 2 de "para ti", 1 de suscripciones… y cada tanto una tendencia
-        // Primero lo nuevo de tus temas y suscripciones, luego recomendaciones
-        val personal = interleave(interleave(fresh, subs), forYou, 2)
-        val mixed = if (personal.isEmpty()) trending else interleave(personal, trending, 4)
-        PagedResult(mixed.distinctBy { it.key }, null)
-    }
-
-    private fun interleave(a: List<FeedEntry>, b: List<FeedEntry>, everyA: Int = 1): List<FeedEntry> {
-        val out = ArrayList<FeedEntry>(a.size + b.size)
-        var i = 0
-        var j = 0
-        while (i < a.size || j < b.size) {
-            repeat(everyA) { if (i < a.size) out.add(a[i++]) }
-            if (j < b.size) out.add(b[j++])
-        }
-        return out
+        Paged(viewModelScope, cacheKey = if (id == "tvabierta") null else "home:$id") { loadChip(id) }
     }
 }
 
@@ -305,15 +245,11 @@ fun HomeScreen(
     LaunchedEffect(myFeeds) {
         if (vm.selected.startsWith("f:") && com.silva.vidtube.data.HomePrefs.feedByChip(vm.selected) == null) vm.selected = "todo"
     }
-    // La fila de Shorts se pide después, cuando el Inicio ya se ve (no compite con él)
-    val paged = vm.list(vm.selected)
-    LaunchedEffect(vm.selected) { paged.loadIfNeeded() }
-    LaunchedEffect(vm.selected, paged.loaded, paged.loading) {
-        if (vm.selected == "todo" && paged.loaded && !paged.loading) {
-            kotlinx.coroutines.delay(2_500)
-            vm.loadShortsIfNeeded()
-        }
-    }
+    // «Todo» tiene su propio armado (carrusel «Para ti» + secciones); el resto, una lista
+    val todo = vm.selected == "todo"
+    val paged = if (todo) null else vm.list(vm.selected)
+    LaunchedEffect(vm.selected) { paged?.loadIfNeeded() }
+    LaunchedEffect(vm.forYou.loading) { if (!vm.forYou.loading) vm.todoRefreshing = false }
     // Al abrir la app revisamos (una vez) si hay versión nueva en GitHub
     LaunchedEffect(Unit) {
         if (!vm.updateChecked) {
@@ -395,8 +331,6 @@ fun HomeScreen(
         val subsNow by Library.subscriptions.collectAsState()
         val historyNow by Library.history.collectAsState()
         val showTip = vm.selected == "todo" && subsNow.isEmpty() && historyNow.size < 3
-        // Destacado + fila de Tendencias arriba (cuando ya hay suficientes videos)
-        val featured = paged.items.isNotEmpty()
         val tip: LazyListScope.() -> Unit = {
             if (showTip) {
                 item("tip") {
@@ -425,14 +359,13 @@ fun HomeScreen(
             }
             // Películas: pósters y fichas de TMDB arriba, películas completas de YouTube abajo
             if (moviesChip || seriesChip) movieRows(moviesVm, onMovie, onSettings, tv = seriesChip)
-            // Lo útil primero: Seguir viendo, y después el feed (sin carrusel)
+            // Lo útil primero: Seguir viendo, y después «Para ti» y las secciones
             if (vm.selected == "todo") {
                 val cont = historyNow.filter { !it.isShort && progressOf(it) != null }.take(12)
                 if (cont.isNotEmpty()) {
                     item("cont_title") { SectionTitle("Seguir viendo") }
                     item("cont") { VideoShelf(cont, onVideo, onChannel, resume = true) }
                 }
-                if (featured) item("feed_title") { SectionTitle("Para ti") }
             }
         }
         // TV abierta: canales en vivo en vez de la lista de videos
@@ -441,11 +374,20 @@ fun HomeScreen(
             return@Column
         }
         PullToRefreshBox(
-            isRefreshing = paged.refreshing,
-            onRefresh = { com.silva.vidtube.data.Repository.clearSubscriptionCache(); paged.refresh(); if (moviesChip || seriesChip) moviesVm.load(tv = seriesChip, force = true) },
+            isRefreshing = paged?.refreshing ?: vm.todoRefreshing,
+            onRefresh = {
+                if (paged == null) vm.refreshTodo()
+                else {
+                    com.silva.vidtube.data.Repository.clearSubscriptionCache()
+                    paged.refresh()
+                    if (moviesChip || seriesChip) moviesVm.load(tv = seriesChip, force = true)
+                }
+            },
             modifier = Modifier.fillMaxWidth().weight(1f).nestedScroll(hideOnScroll),
         ) {
-            key(vm.selected) {
+            if (paged == null) {
+                HomeTodo(vm, onVideo, onChannel, onMore, onShorts, header = tip)
+            } else key(vm.selected) {
                 val listState = rememberLazyListState()
                 if (moviesChip || seriesChip) KeepListAtTop(listState, moviesVm.rows.size)
                 // "Ver más" baja hasta la lista completa de videos
@@ -457,11 +399,7 @@ fun HomeScreen(
                     onVideo = onVideo,
                     onChannel = onChannel,
                     state = listState,
-                    home = HomeTools(
-                        shorts = if (vm.selected == "todo") vm.shorts else emptyList(),
-                        onShort = { v, all -> onShorts(listOf(v) + all.filter { it.url != v.url }) },
-                        onAllShorts = { onShorts(emptyList()) },
-                    ),
+                    home = HomeTools(),
                     emptyTitle = "Nada por aquí todavía",
                     emptySubtitle = "Desliza hacia abajo para recargar.",
                     header = tip,

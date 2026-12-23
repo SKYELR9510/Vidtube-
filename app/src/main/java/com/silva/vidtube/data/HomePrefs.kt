@@ -138,7 +138,8 @@ object HomePrefs {
     /** ¿Se puede mostrar este video en el Inicio? */
     fun allowed(video: VideoItem, hidden: Set<String> = _hidden.value, blocked: Map<String, String> = _blocked.value): Boolean =
         video.url !in hidden && (video.channelUrl == null || video.channelUrl !in blocked) &&
-            !AudioCheck.isMuted(video.url) // mixes y conciertos con partes silenciadas por derechos
+            !AudioCheck.isMuted(video.url) && // mixes y conciertos con partes silenciadas por derechos
+            !Unplayable.has(video.url) // restricción de edad (YouTube pide iniciar sesión)
 
     // ---------- Vista previa ----------
 
