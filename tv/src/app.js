@@ -2,8 +2,13 @@
 import 'core-js/stable';
 import * as YT from '../../pc/src/yt.js';
 import { icon } from '../../pc/src/icons.js';
-import { store, onChange, addHistory, toggleLater, toggleLike, isLater, isLiked, isSub, toggleSub, addSearch, removeSearch, setSettings, interests, savePosition, position } from '../../pc/src/store.js';
+import { store, onChange, addHistory, toggleLater, toggleLike, isLater, isLiked, isSub, toggleSub, addSearch, removeSearch, setSettings, interests, savePosition, position, addListening, onHidden } from '../../pc/src/store.js';
 import shaka from 'shaka-player/dist/shaka-player.compiled.js';
+import * as Audio from '../../pc/src/audiocheck.js';
+import { isMix } from '../../pc/src/homemix.js';
+import { ForYouFeed, visible, homeReady, loadTrending, loadPopular, loadNew, loadShortsRow, SHORTS, splitSections } from '../../pc/src/foryou.js';
+import { keepAwakeWhilePlaying } from '../../pc/src/awake.js';
+import { watchSilence } from '../../pc/src/silencewatch.js';
 
 const VERSION = '__VERSION__';
 const app = document.getElementById('app');
@@ -41,6 +46,7 @@ function setFocus(e, scroll = true) {
   e.classList.add('focus');
   clearTimeout(warmTimer);
   if (e._warm) warmTimer = setTimeout(e._warm, 600);
+  if (e._onFocus) e._onFocus();
   // La barra lateral se abre (con nombres) cuando el foco está en ella
   app.querySelector('.rail').classList.toggle('open', e.classList.contains('nav'));
   const sb = e.closest('.search-box');
@@ -68,6 +74,7 @@ function move(dir) {
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let best = null, bestScore = Infinity;
   const inRail = !!focused.closest('.rail');
+  const cands = [];
   for (const e of list) {
     if (e === focused) continue;
     // Arriba/abajo no salta entre el menú lateral y el contenido (solo izquierda/derecha)
@@ -79,8 +86,15 @@ function move(dir) {
     if (dir === 'right') { if (b.left < a.right - 2) continue; main = b.left - a.right; cross = Math.abs(by - ay); }
     if (dir === 'up') { if (b.bottom > a.top + 2) continue; main = a.top - b.bottom; cross = Math.abs(bx - ax); }
     if (dir === 'down') { if (b.top < a.bottom - 2) continue; main = b.top - a.bottom; cross = Math.abs(bx - ax); }
-    const score = main + cross * 2.2;
-    if (score < bestScore) { bestScore = score; best = e; }
+    cands.push({ e, main, cross });
+  }
+  // Arriba/abajo: primero la fila más cercana (aunque sus tarjetas no estén justo debajo, como
+  // el carrusel «Para ti»), y dentro de ella la más alineada
+  if ((dir === 'up' || dir === 'down') && cands.length) {
+    const near = Math.min.apply(null, cands.map((c) => c.main));
+    cands.filter((c) => c.main <= near + 70).forEach((c) => { if (c.cross < bestScore) { bestScore = c.cross; best = c.e; } });
+  } else {
+    cands.forEach((c) => { const score = c.main + c.cross * 2.2; if (score < bestScore) { bestScore = score; best = c.e; } });
   }
   if (best) setFocus(best);
 }
@@ -139,10 +153,19 @@ function progBar(v) {
   if (!pos || !v.seconds || v.live) return '';
   return `<span class="prog"><i style="width:${Math.min(100, Math.max(2, pos / v.seconds * 100)).toFixed(1)}%"></i></span>`;
 }
+/** Mixes y conciertos largos: pila con momentos del mismo video asomando detrás (como en Android). */
+function mixLayers(v) {
+  const id = encodeURIComponent(v.id);
+  return `<div class="mix-layers"><i style="background-image:url('https://i.ytimg.com/vi/${id}/hq3.jpg')"></i><i style="background-image:url('https://i.ytimg.com/vi/${id}/hq2.jpg')"></i></div>`;
+}
+const mixBadge = (v) => (isMix(v) ? `<span class="mix-badge">${icon('mix', 22)}Mix</span>` : '');
+// Un video que deja de poder mostrarse (restricción de edad o partes calladas por derechos) sale de la pantalla
+onHidden((id) => [].slice.call(document.querySelectorAll('[data-vid]')).forEach((n) => { if (n.getAttribute('data-vid') === id) { if (n === focused) move('right'); n.parentNode && n.parentNode.removeChild(n); } }));
 function card(v, list) {
   const c = el(`
-    <button class="f card ${v.short ? 'short' : ''}">
-      <div class="thumb"><img src="${esc(v.thumb)}" alt="">${v.live ? '<span class="dur live"><i></i>EN VIVO</span>' : v.duration ? `<span class="dur">${esc(v.duration)}</span>` : ''}${progBar(v)}</div>
+    <button class="f card ${v.short ? 'short' : ''} ${isMix(v) ? 'card-mix' : ''}" data-vid="${esc(v.id)}">
+      ${isMix(v) ? mixLayers(v) : ''}
+      <div class="thumb"><img src="${esc(v.thumb)}" alt="">${mixBadge(v)}${v.live ? '<span class="dur live"><i></i>EN VIVO</span>' : v.duration ? `<span class="dur">${esc(v.duration)}</span>` : ''}${progBar(v)}</div>
       <div class="title">${esc(v.title)}</div>
       <div class="sub">${dot(v.channel, v.views)}</div>
     </button>`);
@@ -154,11 +177,13 @@ function card(v, list) {
 function row(title, videos, sub) {
   const r = el(`<section class="row"><h2>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</h2><div class="row-scroll"></div></section>`);
   const box = r.querySelector('.row-scroll');
+  videos = videos.filter(visible);
   videos.forEach((v) => box.appendChild(card(v, videos)));
   return r;
 }
 function grid(videos) {
   const g = el('<div class="grid"></div>');
+  videos = videos.filter(visible);
   videos.forEach((v) => g.appendChild(card(v, videos)));
   return g;
 }
@@ -238,44 +263,131 @@ const interleave = (lists) => {
   return out;
 };
 
+// ---------- Nuevo Inicio ----------
+/**
+ * Como en Android: Seguir viendo, «Para ti» como carrusel infinito según lo que escuchas, y debajo
+ * Tendencias, Populares y Nuevos lanzamientos, cada uno con su fila de videos y de Shorts. Cada
+ * sección se pide recién cuando llegas a ella con el control (así el Inicio abre rápido).
+ */
+function homeTodo() {
+  view.innerHTML = '';
+  view.appendChild(catChips());
+  const offs = [];
+  if (!store.subs.length && store.history.length < 3) {
+    view.appendChild(el(`<section class="home-tip">${icon('sparkle', 40)}<div><b>Tu Inicio aprende de ti</b><span>Mira algunos videos y suscríbete a canales: el Inicio se irá ajustando a tus gustos.</span></div></section>`));
+  }
+  const cont = store.history.filter((v) => !v.short && position(v.id) && v.seconds && visible(v)).slice(0, 15);
+  if (cont.length) view.appendChild(row('Seguir viendo', cont));
+  const car = forYouCarousel();
+  view.appendChild(car.el);
+  offs.push(car.stop);
+  // Lo que ya está al comienzo de «Para ti» no se repite en Tendencias (se espera a que cargue, como máximo 8 s)
+  const topReady = YT.withTimeout(car.feed.ready, 8000, null);
+  let topIds = null;
+  const top = () => topIds || (topIds = new Set(car.feed.items.slice(0, 10).map((p) => p.video.id)));
+  const none = { videos: [] };
+  const secs = [
+    ['trend', 'Tendencias', 'Lo que está sonando ahora', () => loadTrending().then((t) => splitSections({ trend: t.videos }, top()).trend)],
+    ['popular', 'Populares', 'Lo más visto del mes', () => Promise.all([loadTrending().catch(() => none), loadPopular()]).then((r) => splitSections({ trend: r[0].videos, popular: r[1].videos }, top()).popular)],
+    ['new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([loadTrending().catch(() => none), loadPopular().catch(() => none), loadNew()]).then((r) => splitSections({ trend: r[0].videos, popular: r[1].videos, new: r[2].videos }, top()).new)],
+  ];
+  const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); e.target._load(); } }), { root: view, rootMargin: '500px' });
+  offs.push(() => io.disconnect());
+  secs.forEach(([key, title, sub, load]) => {
+    const holder = el(`<section class="row"><h2>${esc(title)}<small>${esc(sub)}</small></h2><div class="row-scroll">${skeleton()}</div></section>`);
+    const shortsHolder = el('<div></div>');
+    view.appendChild(holder);
+    view.appendChild(shortsHolder);
+    holder._load = () => {
+      topReady.then(load).then((list) => {
+        const keep = focused && holder.contains(focused);
+        if (list.length) { const r = row(title, list, sub); holder.parentNode && holder.parentNode.replaceChild(r, holder); if (keep) setFocus(r.querySelector('.f')); }
+        else if (holder.parentNode) holder.parentNode.removeChild(holder);
+      }).catch(() => { if (holder.parentNode) holder.parentNode.removeChild(holder); });
+      loadShortsRow(key).then((list) => { if (list.length >= 2) shortsHolder.appendChild(row(SHORTS[key].title, list.slice(0, 15))); }).catch(() => {});
+    };
+    io.observe(holder);
+  });
+  const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
+  offs.push(() => clearTimeout(pre));
+  return () => offs.forEach((f) => f());
+}
+
+/**
+ * Carrusel «Para ti» para el control remoto: ← → pasan de tarjeta en tarjeta y la elegida queda al
+ * centro, grande y a color; las de los lados más chicas y en gris (estilo Expo). No se acaba.
+ */
+function forYouCarousel() {
+  const sec = el(`<section class="row py-row"><h2>Para ti<small>Según lo que escuchas</small></h2><div class="py"><div class="py-card py-sk"></div><div class="py-card py-sk"></div><div class="py-card py-sk"></div></div></section>`);
+  const box = sec.querySelector('.py');
+  const nodes = {};
+  let centeredIdx = 0;
+  const feed = new ForYouFeed(() => render());
+  const cards = () => [].slice.call(box.querySelectorAll('.py-card[data-vid]'));
+  const paint = (ci) => {
+    centeredIdx = ci;
+    feed.position = ci;
+    const list = cards();
+    list.forEach((c, i) => {
+      const f = Math.max(-1, Math.min(1, i - ci));
+      c.style.setProperty('--f', f);
+      c.style.setProperty('--af', Math.abs(f));
+    });
+    const c = list[ci];
+    if (c) box.style.transform = `translateX(${Math.round(box.parentNode ? (box.parentNode.clientWidth / 2 - (c.offsetLeft + c.offsetWidth / 2)) : 0)}px)`;
+    if (list.length && ci >= list.length - 4) feed.loadMore();
+  };
+  const node = (p) => {
+    const v = p.video;
+    if (nodes[v.id]) return nodes[v.id];
+    const n = el(`<button class="f py-card" data-vid="${esc(v.id)}">
+        <img class="py-img" src="${esc(v.thumb)}" alt="">
+        <img class="py-gray" src="${esc(v.thumb)}" alt="">
+        <div class="py-dim"></div><div class="py-shade"></div>
+        ${mixBadge(v)}${v.duration && !v.live ? `<span class="dur">${esc(v.duration)}</span>` : ''}
+        <div class="py-info">
+          <div class="py-why">${icon('sparkle', 24)}<span>${esc(p.reason)}</span></div>
+          <div class="py-title">${esc(v.title)}</div>
+          <div class="py-meta">${dot(v.channel, v.views, v.published)}</div>
+        </div>
+      </button>`);
+    n.onclick = () => openWatch(v, feed.items.map((x) => x.video));
+    n._warm = () => YT.warm(v.id);
+    n._onFocus = () => paint(cards().indexOf(n));
+    nodes[v.id] = n;
+    return n;
+  };
+  function render() {
+    const items = feed.items;
+    if (!items.length) {
+      if (feed.error && !feed.loading) {
+        box.innerHTML = `<div class="empty"><h2>No se pudo cargar «Para ti»</h2><button class="f btn-red retry">Reintentar</button></div>`;
+        box.querySelector('.retry').onclick = () => feed.start();
+      }
+      return;
+    }
+    [].slice.call(box.querySelectorAll('.py-sk, .empty')).forEach((x) => x.parentNode.removeChild(x));
+    const ids = {};
+    items.forEach((p) => { ids[p.video.id] = true; });
+    Object.keys(nodes).forEach((id) => { if (!ids[id]) { const n = nodes[id]; if (n === focused) move('right'); if (n.parentNode) n.parentNode.removeChild(n); delete nodes[id]; } });
+    let prev = null;
+    items.forEach((p) => {
+      const n = node(p);
+      const want = prev ? prev.nextSibling : box.firstChild;
+      if (want !== n) box.insertBefore(n, want);
+      prev = n;
+    });
+    const keep = focused && box.contains(focused) ? cards().indexOf(focused) : Math.min(centeredIdx, items.length - 1);
+    paint(Math.max(0, keep));
+  }
+  feed.start();
+  return { el: sec, feed, stop: () => feed.destroy() };
+}
+
 // ---------- Pantallas ----------
 const routes = {
   async home() {
-    const topics = interests(3);
-    const mine = topics.length ? topics : ['música 2026', 'cumbia'];
-    const rowsDef = [
-      ['Música', '#musica'],
-      ['Tendencias en Perú', 'tendencias perú'],
-      ['Películas completas', '#peliculas'],
-      ['Series', '#series'],
-      ['Deportes hoy', '#deportes'],
-      ['Noticias de hoy', '#noticias'],
-      ['Conciertos', '#conciertos'],
-      ['Infantil', '#infantil'],
-    ];
-    // Suscripciones y temas a la vez (antes uno esperaba al otro), cada uno con tiempo máximo
-    const [subsLists, mineLists] = await Promise.all([
-      Promise.all(store.subs.slice(0, 5).map((c) => YT.withTimeout(YT.channelLatest(c.id, 4), 6000, []))),
-      Promise.all(mine.map((q) => YT.withTimeout(YT.search(q, { uploadDate: 'month' }).then((p) => p.videos).catch(() => []), 7000, []))),
-    ]);
-    const forYou = interleave([...mineLists, ...subsLists]);
-    const watched = new Set(store.history.map((v) => v.id));
-    const fresh = forYou.filter((v) => !watched.has(v.id));
-    view.innerHTML = '';
-    view.appendChild(catChips());
-    if (fresh.length) view.appendChild(hero(fresh));
-    // Continuar viendo: videos con posición guardada
-    const cont = store.history.filter((v) => !v.short && position(v.id) && v.seconds).slice(0, 15);
-    if (cont.length) view.appendChild(row('Continuar viendo', cont));
-    if (fresh.length > 5) view.appendChild(row('Tendencias para ti', fresh.slice(5, 25), 'Según lo que ves y buscas'));
-    view.appendChild(discover());
-    const recent = interleave(subsLists).filter((v) => !v.short).slice(0, 15);
-    if (recent.length) view.appendChild(row('Novedades de tus suscripciones', recent));
-    for (const [title, q] of rowsDef) {
-      const holder = el(`<section class="row"><h2>${esc(title)}</h2><div class="row-scroll">${skeleton()}</div></section>`);
-      view.appendChild(holder);
-      (q.startsWith('#') ? YT.category(q.slice(1)) : YT.search(q)).then((p) => p.videos.length ? holder.replaceWith(row(title, p.videos.slice(0, 20))) : holder.remove()).catch(() => holder.remove());
-    }
+    return homeTodo();
   },
 
   async cat({ id }) {
@@ -499,7 +611,7 @@ async function cleanVtt(url) {
   return URL.createObjectURL(new Blob([out.join('\n')], { type: 'text/vtt' }));
 }
 
-async function openWatch(v, list) {
+async function openWatch(v, list, byAutoplay) {
   if (wp) await closeWatch(true);
   watchBox.classList.remove('hidden');
   view.classList.add('hidden');
@@ -509,6 +621,7 @@ async function openWatch(v, list) {
     <div class="w-spinner"><div class="spinner"></div></div>
     <div class="w-flash"></div>
     <div class="w-error hidden"></div>
+    <div class="w-notice hidden"></div>
     <div class="w-ui show">
       <div class="w-top"><img src="assets/wordmark.png" class="w-logo"><div class="w-grow"></div><span class="w-badge"></span></div>
       <div class="w-title"><h1>${esc(v.title)}</h1><p class="w-sub">${esc(v.channel || '')}</p></div>
@@ -553,7 +666,26 @@ async function openWatch(v, list) {
     req.body = new Uint8Array([0x78, 0]).buffer;
   });
   player.configure({ streaming: { bufferingGoal: 30, bufferBehind: 20, rebufferingGoal: 2 }, abr: { enabled: true } });
-  wp = { v, list, player, video, src: null, attempt: 0, startedAt: null, retried: 0, hideTimer: 0, subsOn: false, next: null, details: null };
+  wp = { v, list, player, video, src: null, attempt: 0, startedAt: null, retried: 0, refreshes: 0, hideTimer: 0, subsOn: false, next: null, details: null, blocked: false };
+  // El protector de pantalla del TV no aparece mientras el video avanza
+  wp.releaseAwake = keepAwakeWhilePlaying(video);
+  // Partes calladas por derechos de autor: se saltan solas; un mix largo así queda marcado
+  const bufferedAhead = () => { const b = video.buffered; const t = video.currentTime; for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return b.end(i) - t; return 0; };
+  Audio.playback.playingId = v.id;
+  Audio.playback.room = () => video.paused || video.ended || bufferedAhead() >= 20;
+  wp.silence = watchSilence(video, {
+    enabled: () => !!wp && wp.video === video && !!wp.src && !wp.src.live && !v.short,
+    log: (m) => YT.debug.push('TV ' + m),
+    onLongSilence: () => {
+      if (!wp || wp.video !== video) return;
+      if (!Audio.isCandidate({ ...v, seconds: video.duration, live: false, short: false })) return;
+      Audio.markMuted(v.id);
+      const n = $('.w-notice');
+      n.textContent = 'Este video tiene partes calladas por derechos de autor. Se saltan solas, y ya no aparecerá en tus listas.';
+      n.classList.remove('hidden');
+      setTimeout(() => n.classList.add('hidden'), 10000);
+    },
+  });
 
   const show = () => {
     ui.classList.add('show');
@@ -578,7 +710,9 @@ async function openWatch(v, list) {
     if (d && Math.floor(video.currentTime) % 5 === 0) savePosition(v.id, video.currentTime, d);
     if (wp && wp.startedAt == null && video.currentTime > 0) wp.startedAt = video.currentTime;
   });
-  video.addEventListener('ended', () => { if (store.settings.autoplay && wp && wp.next) openWatch(wp.next, wp.list); });
+  video.addEventListener('ended', () => { if (store.settings.autoplay && wp && wp.next) openWatch(wp.next, wp.list, true); });
+  // Con restricción de edad no se puede ver: si llegó solo (reproducción automática), pasa al siguiente
+  wp.skipBlocked = () => { if (wp && wp.v.id === v.id && wp.blocked && byAutoplay && wp.next) { const n = wp.next; setTimeout(() => { if (wp && wp.v.id === v.id) openWatch(n, wp.list, true); }, 2500); } };
   // ⏮ si ya avanzó unos segundos vuelve al inicio; si no, al video anterior. ⏭ el siguiente
   if (!trail.length || trail[trail.length - 1].id !== v.id) trail.push(v);
   if (trail.length > 30) trail.shift();
@@ -637,6 +771,15 @@ async function openWatch(v, list) {
       if (e && e.code && pos + 1 < 5 && attempt < 4) { YT.debug.push(`TV shaka ${e.code} con ${wp.src && wp.src.client}`); wp.src = null; return load(pos + 1); }
       watchBox.classList.remove('loading');
       const err = $('.w-error');
+      if (e && e.ageRestricted) {
+        err.innerHTML = `<div><h2>No se puede ver este video</h2><p>${esc(e.message)}</p>${wp.next ? '<button class="f btn-red">Ver el siguiente</button>' : '<button class="f btn-red">Volver</button>'}</div>`;
+        err.classList.remove('hidden');
+        err.querySelector('button').onclick = () => (wp && wp.next ? openWatch(wp.next, wp.list) : back());
+        setFocus(err.querySelector('button'));
+        wp.blocked = true;
+        wp.skipBlocked();
+        return;
+      }
       err.innerHTML = `<div><h2>No se pudo reproducir</h2><p>${esc(e && e.code ? 'Error del reproductor (' + e.code + ')' : (e && e.message || e))}</p><button class="f btn-red">Reintentar</button></div>`;
       err.classList.remove('hidden');
       err.querySelector('button').onclick = () => load(0);
@@ -646,7 +789,19 @@ async function openWatch(v, list) {
   player.addEventListener('error', (ev) => {
     if (!wp || !wp.src) return;
     const err = ev.detail || {};
-    YT.debug.push(`TV error ${err.code} con ${wp.src.client} (HTTP ${err.data && err.data[1]})`);
+    const status = err.data && err.data[1];
+    YT.debug.push(`TV error ${err.code} con ${wp.src.client} (HTTP ${status})`);
+    // YouTube dejó de aceptar el enlace a mitad del video (venció): se piden enlaces nuevos y se
+    // sigue desde el mismo segundo, sin mostrar error
+    if ((status === 401 || status === 403 || status === 410) && wp.refreshes < 4 && video.currentTime > 0) {
+      wp.refreshes++;
+      YT.debug.push('TV enlace vencido: se renueva');
+      YT.forget(v.id);
+      const same = wp.src.pos || 0;
+      wp.src = null;
+      load(same);
+      return;
+    }
     const ok = wp.startedAt != null && video.currentTime - wp.startedAt > 20;
     const pos = wp.src.pos || 0;
     wp.src = null;
@@ -665,15 +820,20 @@ async function openWatch(v, list) {
     const full = { ...v, title: d.title || v.title, channel: d.channel || v.channel, channelId: d.channelId || v.channelId, avatar: d.avatar || v.avatar, seconds: d.seconds || v.seconds };
     wp.v = full; Object.assign(v, full);
     addHistory(full);
+    // Lo relacionado alimenta «Para ti» del Inicio («Porque escuchaste…»)
+    addListening(full, d.related);
+    const related = d.related.filter(visible);
+    Audio.enqueue(related.slice(0, 10), true);
     const mins = full.seconds ? (full.seconds >= 3600 ? `${Math.floor(full.seconds / 3600)}h ${Math.floor((full.seconds % 3600) / 60)}min` : `${Math.max(1, Math.round(full.seconds / 60))} min`) : '';
     $('.w-sub').textContent = [full.channel, mins, d.year].filter(Boolean).join(' • ');
     const watched = new Set(store.history.slice(0, 50).map((x) => x.id));
-    wp.next = d.related.find((r) => !watched.has(r.id)) || d.related[0] || null;
+    wp.next = related.find((r) => !watched.has(r.id) && homeReady(r)) || related.find((r) => homeReady(r)) || null;
+    wp.skipBlocked();
     $('.next').classList.toggle('off', !wp.next);
     if (wp.next) {
       const n = $('.next-card'); n.classList.remove('hidden');
       n.querySelector('img').src = wp.next.thumb; n.querySelector('b').textContent = wp.next.title;
-      n.onclick = () => openWatch(wp.next, d.related);
+      n.onclick = () => openWatch(wp.next, related);
     }
     if (full.channelId) {
       const sb = $('.sub'); sb.classList.remove('hidden');
@@ -681,9 +841,9 @@ async function openWatch(v, list) {
       paint();
       sb.onclick = () => { const on = toggleSub({ id: full.channelId, name: full.channel, avatar: full.avatar }); paint(); toast(on ? 'Suscrito a ' + full.channel : 'Suscripción cancelada'); };
     }
-    if (d.related.length) {
+    if (related.length) {
       const rel = $('.w-related'); rel.classList.remove('hidden');
-      d.related.slice(0, 20).forEach((r) => rel.querySelector('.row-scroll').appendChild(card(r, d.related)));
+      related.slice(0, 20).forEach((r) => rel.querySelector('.row-scroll').appendChild(card(r, related)));
     }
   } catch (e) {}
 }
@@ -692,6 +852,8 @@ async function closeWatch(keep) {
   if (!wp) return;
   const w = wp; wp = null;
   clearTimeout(w.hideTimer);
+  try { w.silence.stop(); w.releaseAwake(); } catch (e) {}
+  if (Audio.playback.playingId === w.v.id) { Audio.playback.playingId = null; Audio.playback.room = () => true; }
   try { if (w.video.duration) savePosition(w.v.id, w.video.currentTime, w.video.duration); } catch (e) {}
   try { await w.player.destroy(); } catch (e) {}
   watchBox.innerHTML = '';

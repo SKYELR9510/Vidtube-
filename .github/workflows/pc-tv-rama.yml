@@ -1,0 +1,100 @@
+name: Vidtube PC y TV (rama de prueba)
+
+# Compila y prueba las ramas de trabajo de PC y TV. Deja una versión de prueba descargable que
+# NO se ofrece como actualización: el instalador de PC va dentro de un .zip (la app solo busca
+# .exe) y la etiqueta no empieza con "tv-" (la app del TV solo mira esas).
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["pc/**", "tv/**", ".github/workflows/pc-tv-rama.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    outputs:
+      pcver: ${{ steps.v.outputs.pcver }}
+      tvver: ${{ steps.v.outputs.tvver }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Versiones de prueba
+        id: v
+        run: |
+          PC=$(git tag -l 'pc-1.*' --sort=-v:refname | head -1 | sed 's/^pc-//'); PC=${PC:-1.0.0}
+          TV=$(git tag -l 'tv-1.*' --sort=-v:refname | head -1 | sed 's/^tv-//'); TV=${TV:-1.0.0}
+          TVN="${TV%.*}.$(( ${TV##*.} + 1 ))"
+          echo "pcver=$PC-prueba.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "tvver=$TVN" >> "$GITHUB_OUTPUT"
+          echo "tag=pc-tv-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
+          echo "PC $PC-prueba.${{ github.run_number }} · TV $TVN"
+      - name: Instalar
+        working-directory: pc
+        run: npm install --no-audit --no-fund
+      - name: Pruebas automáticas (reglas del Inicio y revisión de audio)
+        working-directory: pc
+        run: npm test
+      - name: Compilar PC y TV
+        working-directory: pc
+        run: |
+          npm run build
+          TV_VERSION=${{ steps.v.outputs.tvver }} node build-tv.mjs
+      - name: Paquete del TV (.wgt)
+        working-directory: tv/dist
+        run: zip -qr "../Vidtube-TV-${{ steps.v.outputs.tvver }}-prueba.wgt" .
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+      - name: Capturas del TV
+        run: SHOTS=$PWD/tv/shots timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" pc/node_modules/.bin/electron tv/shot.cjs --no-sandbox || true
+      - name: Capturas de la PC (y revisión de audio de un mix real)
+        working-directory: pc
+        run: VIDTUBE_SHOTS=$PWD/shots timeout 560 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --no-sandbox || true
+      - name: Resultado de la revisión de audio
+        run: cat pc/shots/audio-check.txt || echo "sin resultado"
+      - name: Versión de prueba (no se ofrece como actualización)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.v.outputs.tag }}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "Vidtube PC y TV · rama $GITHUB_REF_NAME (prueba)" --notes "Versiones de prueba de PC y TV de la rama $GITHUB_REF_NAME. No son las versiones oficiales."
+          mkdir -p pc/shots tv/shots
+          for f in pc/shots/*; do [ -f "$f" ] && mv "$f" "pc/shots/pc-$(basename "$f")" || true; done
+          if [ -f tv/shots/console.txt ]; then mv tv/shots/console.txt tv/shots/tv-console.txt; fi
+          gh release upload "$TAG" tv/*.wgt pc/shots/* tv/shots/* --clobber || true
+
+  windows:
+    needs: pruebas
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: pc
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Versión de prueba
+        shell: bash
+        run: npm pkg set version=${{ needs.pruebas.outputs.pcver }}
+      - name: Instalar
+        run: npm install --no-audit --no-fund
+      - name: Compilar instalador
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          VIDTUBE_PANEL_KEY: ${{ secrets.VIDTUBE_PANEL_KEY }}
+        run: npm run dist
+      - name: Instalador dentro de un .zip (así la app instalada no lo ofrece como actualización)
+        shell: pwsh
+        run: Compress-Archive -Path release/*.exe -DestinationPath "release/Vidtube-PC-${{ needs.pruebas.outputs.pcver }}.zip"
+      - name: Subir a la versión de prueba
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ needs.pruebas.outputs.tag }}" release/*.zip --clobber

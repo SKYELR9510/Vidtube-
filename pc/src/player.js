@@ -3,6 +3,9 @@ import shaka from 'shaka-player/dist/shaka-player.compiled.js';
 import { icon } from './icons.js';
 import * as YT from './yt.js';
 import { store, setSettings, savePosition, position } from './store.js';
+import { watchSilence } from './silencewatch.js';
+import { keepAwakeWhilePlaying } from './awake.js';
+import * as Audio from './audiocheck.js';
 
 shaka.polyfill.installAll();
 
@@ -48,6 +51,7 @@ export function createPlayer(host, opts = {}) {
       <div class="vp-flash"></div>
       <div class="vp-spinner"><div class="spinner"></div></div>
       <div class="vp-error"></div>
+      <div class="vp-notice"></div>
       <div class="vp-ui">
         <div class="vp-top">
           <div class="vp-cine-left">
@@ -138,6 +142,38 @@ export function createPlayer(host, opts = {}) {
 
   video.volume = store.settings.volume ?? 1;
   $('.vp-volume').value = video.volume;
+
+  // Pantalla encendida mientras el video avanza (Windows no la apaga ni suspende el equipo)
+  const releaseAwake = keepAwakeWhilePlaying(video);
+  // Partes calladas por derechos de autor: se saltan solas y el mix queda marcado (no en Shorts ni directos)
+  const silence = watchSilence(video, {
+    enabled: () => !!current && !!src && !src.live && !opts.vertical,
+    log: (m) => YT.debug.push(m),
+    onLongSilence: () => {
+      if (!current) return;
+      const v = { ...current.info, id: current.id, seconds: video.duration, live: false, short: false };
+      if (!Audio.isCandidate(v)) return;
+      Audio.markMuted(current.id);
+      notice('Este video tiene partes calladas por derechos de autor. Se saltan solas, y ya no aparecerá en tus listas.', opts.onNext ? 'Pasar al siguiente' : null, () => opts.onNext && opts.onNext());
+    },
+  });
+  /** Aviso pequeño arriba del video, con un botón opcional. */
+  function notice(text, label, action) {
+    const n = $('.vp-notice');
+    n.innerHTML = `<span>${text.replace(/</g, '&lt;')}</span>${label ? `<button class="btn-red">${label}</button>` : ''}<button class="vp-ic vp-notice-x" aria-label="Cerrar aviso">${icon('close', 18)}</button>`;
+    n.classList.add('on');
+    const close = () => n.classList.remove('on');
+    n.querySelector('.vp-notice-x').onclick = close;
+    if (label) n.querySelector('.btn-red').onclick = () => { close(); action(); };
+    setTimeout(close, 12000);
+  }
+  // La revisión de audio de otros mixes no le quita internet a este video
+  const bufferedAhead = () => {
+    const b = video.buffered; const t = video.currentTime;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && b.end(i) >= t) return b.end(i) - t;
+    return 0;
+  };
+  const room = () => video.paused || video.ended || bufferedAhead() >= 20;
 
   // ---------- Mostrar / ocultar controles ----------
   const show = () => {
@@ -340,7 +376,10 @@ export function createPlayer(host, opts = {}) {
     // Si estamos cambiando de "cliente" por un error, seguimos desde el mismo segundo
     const same = current?.id === id;
     const resumeAt = same ? (video.currentTime || current.lastTime || 0) : 0;
-    current = { id, info, lastTime: resumeAt, retriedAt: same ? current.retriedAt : 0, startedAt: same ? current.startedAt : undefined, mediaRetry: same ? current.mediaRetry : false };
+    current = { id, info, lastTime: resumeAt, retriedAt: same ? current.retriedAt : 0, startedAt: same ? current.startedAt : undefined, mediaRetry: same ? current.mediaRetry : false, refreshes: same ? current.refreshes || 0 : 0 };
+    if (!same) { silence.reset(); $('.vp-notice').classList.remove('on'); }
+    Audio.playback.playingId = id;
+    Audio.playback.room = room;
     $('.vp-error').classList.remove('on');
     root.classList.add('loading');
     subsOn = false; $('.vp-cc').classList.remove('on');
@@ -372,6 +411,13 @@ export function createPlayer(host, opts = {}) {
       src = null;
       try { await player.unload(); } catch {}
       const el = $('.vp-error');
+      if (e?.ageRestricted) {
+        el.innerHTML = `<div><b>No se puede ver este video</b><pre>${String(e.message).replace(/</g, '&lt;')}</pre>${opts.onNext ? '<button class="btn-red">Ver el siguiente</button>' : ''}</div>`;
+        el.classList.add('on');
+        el.querySelector('button')?.addEventListener('click', () => opts.onNext());
+        opts.onUnplayable?.();
+        return;
+      }
       const why = e?.code === 1001 || e?.code === 1002
         ? `YouTube no entregó el video (código ${e.code}). Prueba Reintentar; si sigue, revisa Configuración › Diagnóstico.`
         : e?.code ? `Error del reproductor (código ${e.code}). Toca Reintentar.`
@@ -393,6 +439,17 @@ export function createPlayer(host, opts = {}) {
     YT.debug.push(`shaka error ${err?.code} con ${failed} (HTTP ${status}, seg ${at}s)`);
     // Si este cliente ya venía funcionando, se reintenta el mismo desde el mismo segundo
     // (memoria llena, enlace vencido, corte de red). Solo se cambia de cliente si falla enseguida.
+    // YouTube dejó de aceptar el enlace a mitad del video (venció): se piden enlaces nuevos y se
+    // sigue desde el mismo segundo, sin mostrar error. Funciona también con la PC bloqueada.
+    if ((status === 401 || status === 403 || status === 410) && (current.refreshes || 0) < 4 && at > 0) {
+      current.refreshes = (current.refreshes || 0) + 1;
+      YT.debug.push(`enlace vencido (HTTP ${status}) en ${at}s: se renueva`);
+      YT.forget(current.id);
+      const same = src.pos ?? 0;
+      src = null;
+      load(current.id, current.info, same);
+      return;
+    }
     const playedOk = at - (current.startedAt ?? at) > 20;
     const now = Date.now();
     if (playedOk && (!current.retriedAt || now - current.retriedAt > 30000)) {
@@ -426,6 +483,9 @@ export function createPlayer(host, opts = {}) {
     async destroy() {
       destroyed = true;
       document.removeEventListener('keydown', onKey);
+      silence.stop();
+      releaseAwake();
+      if (current && Audio.playback.playingId === current.id) { Audio.playback.playingId = null; Audio.playback.room = () => true; }
       if (current && video.duration) savePosition(current.id, video.currentTime, video.duration);
       if (isFs()) document.exitFullscreen().catch(() => {});
       try { await player.destroy(); } catch {}

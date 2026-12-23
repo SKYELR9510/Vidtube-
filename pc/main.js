@@ -1,5 +1,5 @@
 // Vidtube para PC (Electron): ventana principal y ajustes de red
-const { app, BrowserWindow, session, shell, ipcMain, net, protocol } = require('electron');
+const { app, BrowserWindow, session, shell, ipcMain, net, protocol, powerSaveBlocker } = require('electron');
 const { fileURLToPath, pathToFileURL } = require('url');
 const fs = require('fs');
 const path = require('path');
@@ -102,11 +102,18 @@ async function runShots(win) {
   const dir = process.env.VIDTUBE_SHOTS;
   fs.mkdirSync(dir, { recursive: true });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const shot = async (name) => { const b = (await win.webContents.capturePage()).toPNG(); if (b.length) fs.writeFileSync(path.join(dir, name + '.png'), b); };
+  // Cada paso tiene un tiempo máximo: si la ventana no responde, queda anotado y se sigue
+  const note = (m) => fs.appendFileSync(path.join(dir, 'console.txt'), `[paso ${new Date().toISOString().slice(11, 19)}] ${m}\n`);
+  const limit = (p, ms, what) => { let t; return Promise.race([p, new Promise((r) => { t = setTimeout(() => { note('sin respuesta: ' + what); r(null); }, ms); })]).finally(() => clearTimeout(t)); };
+  const shot = async (name) => { note('captura ' + name); try { const img = await limit(win.webContents.capturePage(), 20000, 'captura ' + name); const b = img && img.toPNG(); if (b && b.length) fs.writeFileSync(path.join(dir, name + '.png'), b); } catch (e) { note('captura falló ' + name + ': ' + e.message); } };
   win.webContents.on('console-message', (e, level, msg) => fs.appendFileSync(path.join(dir, 'console.txt'), `[${e.level ?? level}] ${e.message ?? msg}\n`));
   await wait(1200); await shot('0-splash');
   await wait(22000); await shot('1-home');
-  const js = (code) => win.webContents.executeJavaScript(code).catch((e) => fs.appendFileSync(path.join(dir, 'console.txt'), 'JS ' + e + '\n'));
+  const js = (code) => limit(win.webContents.executeJavaScript(code).catch((e) => note('JS ' + e)), 150000, 'JS ' + code.slice(0, 60));
+  win.webContents.on('render-process-gone', (_e, d) => note('la ventana se cerró: ' + JSON.stringify(d)));
+  win.webContents.on('unresponsive', () => note('la ventana no responde'));
+  // «Para ti»: la tarjeta de la derecha pasa al centro (grande y a color)
+  await js("document.querySelector('.py-wrap .next')?.click()"); await wait(1500); await shot('1b-para-ti');
   await js("document.querySelector('#view').scrollTop = 600"); await wait(1500); await shot('2-home-scroll');
   await js("document.querySelector('#view').scrollTop = 1300"); await wait(1500); await shot('2b-home-scroll');
   await js("document.querySelector('.shelf .card .kebab')?.click()"); await wait(600); await shot('3-menu');
@@ -128,6 +135,10 @@ async function runShots(win) {
   await js("window.__vt.go('settings')"); await wait(1500); await shot('12-settings');
   await js("window.__vt.go('subs')"); await wait(4000); await shot('13-subs');
   await js("window.__vt.go('shorts')"); await wait(14000); await shot('14-shorts');
+  // Revisión de audio de un mix real (partes calladas por derechos): true, false o null
+  const probe = await js("window.__vt.probeAudio('mix cumbia 2026 enganchados').then((r) => JSON.stringify(r))");
+  fs.appendFileSync(path.join(dir, 'console.txt'), 'REVISION DE AUDIO: ' + probe + '\n');
+  fs.writeFileSync(path.join(dir, 'audio-check.txt'), String(probe));
   fs.writeFileSync(path.join(dir, 'debug.txt'), String(await js('window.__vt.debug().join("\\n")')));
   await js("window.__vt.go('home')"); await wait(1000);
   win.setSize(430, 900); await wait(15000); await shot('15-movil');
@@ -216,6 +227,16 @@ ipcMain.handle('net-fetch', async (e, req) => {
   }
 });
 ipcMain.on('net-abort', (e, id) => { if (fromApp(e)) inflight.get(id)?.abort(); });
+
+// ---------- Pantalla encendida mientras se ve un video ----------
+// Mientras un video avanza, Windows no apaga la pantalla ni suspende el equipo (como el celular,
+// que no se bloquea). Se suelta en pausa, al terminar o al cerrar el video.
+let awakeId = null;
+ipcMain.on('keep-awake', (e, on) => {
+  if (!fromApp(e)) return;
+  if (on && awakeId == null) awakeId = powerSaveBlocker.start('prevent-display-sleep');
+  else if (!on && awakeId != null) { if (powerSaveBlocker.isStarted(awakeId)) powerSaveBlocker.stop(awakeId); awakeId = null; }
+});
 
 // ---------- Código del reproductor de YouTube: en una ventana aislada, sin red ni acceso a la app ----------
 let evalWin = null;

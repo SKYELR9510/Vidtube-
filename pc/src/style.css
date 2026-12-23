@@ -545,3 +545,56 @@ button.set-row:hover { background: rgba(255, 255, 255, .03); }
 .tvp-item span { flex: 1; }
 .tvp-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 @media (max-width: 1100px) { .tvp { grid-template-columns: 1fr; } .tvp-list { max-height: none; } }
+
+/* ---------- Nuevo Inicio: «Para ti» (estilo Expo), secciones y mixes ---------- */
+.home-tip { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin: 8px 0 4px; }
+.home-tip .ic { color: var(--red); }
+.home-tip b { display: block; font-size: 16px; }
+.home-tip span { color: var(--muted); font-size: 14px; }
+.py-wrap { position: relative; margin: 0 -8px; --pyw: min(820px, 70%); }
+.py { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px calc((100% - var(--pyw)) / 2) 14px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.py::-webkit-scrollbar { display: none; }
+.py-card { --f: 1; --af: 1; position: relative; flex: 0 0 var(--pyw); aspect-ratio: 16 / 9; border-radius: 20px; overflow: hidden; background: var(--chip); scroll-snap-align: center; cursor: pointer; outline: none;
+  /* La del centro grande; las de los lados encogen y se acercan (el espacio entre tarjetas no crece) */
+  transform: translateX(calc(var(--f) * -8%)) scale(calc(1 - .16 * var(--af))); will-change: transform; }
+.py-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* La misma imagen en gris encima, más visible cuanto más lejos del centro */
+.py-gray { filter: grayscale(1); opacity: var(--af); }
+.py-dim { position: absolute; inset: 0; background: #000; opacity: calc(.45 * var(--af)); }
+.py-shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, rgba(7, 8, 11, .74) 75%, rgba(7, 8, 11, .95)); }
+.py-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 22px 18px; color: #fff; opacity: calc(1 - .6 * var(--af)); }
+.py-why { display: flex; align-items: center; gap: 6px; color: #FFB39E; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.py-why .ic { color: #FF875E; }
+.py-title { font-size: 22px; line-height: 1.25; font-weight: 700; margin: 5px 0 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.py-meta { color: #D4D8E0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.py-meta:hover { text-decoration: underline; }
+.py-card .dur { top: 12px; bottom: auto; right: 54px; }
+.py-card .mix-badge { top: 12px; bottom: auto; left: 14px; }
+.py-kebab { position: absolute; top: 8px; right: 8px; margin: 0; background: rgba(0, 0, 0, .4); color: #fff; opacity: 1; }
+.py-card:focus-visible { box-shadow: 0 0 0 3px var(--text); }
+.py-sk { cursor: default; background: linear-gradient(90deg, var(--chip) 0%, var(--raise) 40%, var(--chip) 80%); background-size: 300% 100%; animation: shimmer 1.3s linear infinite; }
+.py-wrap .sh-nav { top: calc(50% - 30px); }
+.py-wrap .sh-nav.prev { left: calc((100% - var(--pyw)) / 2 - 30px); }
+.py-wrap .sh-nav.next { right: calc((100% - var(--pyw)) / 2 - 30px); }
+.py-wrap:hover .sh-nav { opacity: 1; }
+.py-wrap.at-start .prev, .py-wrap.at-end .next { opacity: 0 !important; pointer-events: none; }
+.py .empty { flex: 1; }
+.sub-sec { margin-top: 14px; }
+.sub-sec h2 { font-size: 17px; }
+.shelf-shorts { grid-auto-columns: 180px; }
+/* Mixes y conciertos largos: pila con momentos del mismo video asomando detrás, y etiqueta Mix */
+.mix-layers { display: flex; flex-direction: column; align-items: center; }
+.mix-layers i { display: block; height: 6px; border-radius: 10px 10px 0 0; background: #3A3F4C center / cover; }
+.mix-layers i:first-child { width: calc(100% - 36px); opacity: .55; }
+.mix-layers i:last-child { width: calc(100% - 18px); background-color: #5A6070; opacity: .85; }
+.mix-badge { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 3px; background: rgba(7, 8, 11, .8); color: #fff; font-size: 12px; font-weight: 600; padding: 2px 7px 2px 5px; border-radius: 6px; }
+.card-resume .mix-badge { bottom: 12px; }
+/* Aviso del reproductor (partes calladas por derechos de autor) */
+.vp-notice { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 5; display: none; align-items: center; gap: 12px; max-width: min(720px, 92%); padding: 10px 10px 10px 16px; border-radius: 14px; background: rgba(16, 17, 20, .9); color: #fff; font-size: 14px; box-shadow: var(--shadow); }
+.vp-notice.on { display: flex; }
+.vp-notice .btn-red { padding: 7px 14px; white-space: nowrap; }
+.vp-notice-x { width: 34px; height: 34px; color: #fff; }
+@media (max-width: 720px) { .py-wrap { --pyw: 86%; } .py-title { font-size: 17px; } .py-info { padding: 0 14px 12px; } }
+/* La pila asoma por encima sin mover la miniatura: las filas quedan alineadas */
+.card-mix .mix-layers { margin-top: -12px; }
+.shelf { padding-top: 16px; }

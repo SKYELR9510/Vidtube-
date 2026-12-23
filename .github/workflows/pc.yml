@@ -37,6 +37,8 @@ jobs:
           npm pkg set version=$VERSION
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
+      - name: Pruebas automáticas
+        run: npm test
       - name: Revisión de dependencias (npm audit)
         continue-on-error: true
         run: npm audit --audit-level=high
