@@ -370,6 +370,30 @@ public final class YoutubeHttpDataSource extends BaseDataSource implements HttpD
      */
     @Override
     public long open(@NonNull final DataSpec dataSpecParameter) throws HttpDataSourceException {
+        // Si el enlace ya se renovó (YouTube lo dejó de aceptar), se usa el nuevo
+        DataSpec spec = dataSpecParameter;
+        final String original = spec.uri.toString();
+        final String current = StreamRefresh.current(original);
+        if (!current.equals(original)) {
+            spec = spec.withUri(Uri.parse(current));
+        }
+        try {
+            return openOnce(spec);
+        } catch (final InvalidResponseCodeException e) {
+            // 403/410/401: el enlace dejó de servir. Se piden enlaces nuevos del mismo formato y
+            // se sigue con ellos, sin que el reproductor se detenga con un error.
+            if (e.responseCode != 403 && e.responseCode != 410 && e.responseCode != 401) {
+                throw e;
+            }
+            final String renewed = StreamRefresh.renew(spec.uri.toString());
+            if (renewed == null) {
+                throw e;
+            }
+            return openOnce(spec.withUri(Uri.parse(renewed)));
+        }
+    }
+
+    private long openOnce(@NonNull final DataSpec dataSpecParameter) throws HttpDataSourceException {
         this.dataSpec = dataSpecParameter;
         bytesRead = 0;
         bytesToRead = 0;

@@ -108,13 +108,17 @@ class PlaybackService : Service() {
                         } catch (e: Exception) {
                             Log.w("Vidtube", "No se pudo pasar a primer plano", e)
                         }
-                    } else if (!ongoing && isForeground && !autoplayPending()) {
+                    } else if (!ongoing && isForeground && !autoplayPending() && !NowPlaying.recovering.value) {
                         stopForeground(STOP_FOREGROUND_DETACH)
                         isForeground = false
                     }
                 }
 
                 override fun onNotificationCancelled(notificationId: Int, dismissedByUser: Boolean) {
+                    // Si el video se está recuperando solo (YouTube cortó la descarga), el servicio
+                    // sigue en primer plano: si no, con la pantalla bloqueada Android le quita
+                    // internet a la app y la recuperación se queda detenida
+                    if (!dismissedByUser && NowPlaying.recovering.value) return
                     if (dismissedByUser) PlayerHolder.playerOrNull?.pause()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     isForeground = false

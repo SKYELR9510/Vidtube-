@@ -133,3 +133,20 @@ class AuditTest {
         org.junit.Assert.assertEquals("hace 4 meses", com.silva.vidtube.data.friendlyDate("hace 4 meses", null))
     }
 }
+
+class UnplayableTest {
+    @org.junit.Test
+    fun detectaRestriccionDeEdad() {
+        val u = com.silva.vidtube.data.Unplayable
+        val yt = org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException(
+            "Got error LOGIN_REQUIRED: \"Sign in to confirm your age\"",
+        )
+        org.junit.Assert.assertTrue(u.isAgeRestricted(yt))
+        org.junit.Assert.assertTrue(u.isAgeRestricted(RuntimeException("envuelto", yt)))
+        org.junit.Assert.assertTrue(
+            u.isAgeRestricted(org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException("x")),
+        )
+        org.junit.Assert.assertFalse(u.isAgeRestricted(java.io.IOException("timeout")))
+        org.junit.Assert.assertFalse(u.isAgeRestricted(null))
+    }
+}

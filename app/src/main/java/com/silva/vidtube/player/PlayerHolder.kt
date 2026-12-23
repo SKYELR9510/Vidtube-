@@ -515,6 +515,8 @@ object PlayerHolder {
 
         val isAdaptive = (stream is VideoStream && stream.isVideoOnly) || stream is AudioStream
         val itag = stream.itagItem
+        // Si YouTube deja de aceptar este enlace a mitad del video, se renueva solo (StreamRefresh)
+        StreamRefresh.register(stream, info)
 
         return when (stream.deliveryMethod) {
             DeliveryMethod.PROGRESSIVE_HTTP -> {
