@@ -480,7 +480,10 @@ function homeTodo(body) {
   body.appendChild(car.el);
   offs.push(car.stop);
 
-  const top = () => new Set(car.feed.items.slice(0, 10).map((p) => p.video.id));
+  // Lo que ya está al comienzo de «Para ti» no se repite en Tendencias (se espera a que cargue, como máximo 8 s)
+  const topReady = YT.withTimeout(car.feed.ready, 8000, null);
+  let topIds = null;
+  const top = () => topIds || (topIds = new Set(car.feed.items.slice(0, 10).map((p) => p.video.id)));
   const secs = [
     ['trend', 'Tendencias', 'Lo que está sonando ahora', () => Promise.all([loadTrending()]).then(([t]) => splitSections({ trend: t.videos }, top()).trend)],
     ['popular', 'Populares', 'Lo más visto del mes', () => Promise.all([loadTrending().catch(() => ({ videos: [] })), loadPopular()])
@@ -499,7 +502,7 @@ function homeTodo(body) {
     box.appendChild(shortsBox);
     body.appendChild(box);
     box._load = () => {
-      load().then((list) => {
+      topReady.then(load).then((list) => {
         if (list.length) holder.replaceWith(shelf(list)); else box.remove();
       }).catch(() => box.remove());
       loadShortsRow(key).then((list) => {

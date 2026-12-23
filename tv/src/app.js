@@ -281,7 +281,10 @@ function homeTodo() {
   const car = forYouCarousel();
   view.appendChild(car.el);
   offs.push(car.stop);
-  const top = () => new Set(car.feed.items.slice(0, 10).map((p) => p.video.id));
+  // Lo que ya está al comienzo de «Para ti» no se repite en Tendencias (se espera a que cargue, como máximo 8 s)
+  const topReady = YT.withTimeout(car.feed.ready, 8000, null);
+  let topIds = null;
+  const top = () => topIds || (topIds = new Set(car.feed.items.slice(0, 10).map((p) => p.video.id)));
   const none = { videos: [] };
   const secs = [
     ['trend', 'Tendencias', 'Lo que está sonando ahora', () => loadTrending().then((t) => splitSections({ trend: t.videos }, top()).trend)],
@@ -296,7 +299,7 @@ function homeTodo() {
     view.appendChild(holder);
     view.appendChild(shortsHolder);
     holder._load = () => {
-      load().then((list) => {
+      topReady.then(load).then((list) => {
         const keep = focused && holder.contains(focused);
         if (list.length) { const r = row(title, list, sub); holder.parentNode && holder.parentNode.replaceChild(r, holder); if (keep) setFocus(r.querySelector('.f')); }
         else if (holder.parentNode) holder.parentNode.removeChild(holder);

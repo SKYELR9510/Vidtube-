@@ -102,13 +102,18 @@ async function runShots(win) {
   const dir = process.env.VIDTUBE_SHOTS;
   fs.mkdirSync(dir, { recursive: true });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const shot = async (name) => { const b = (await win.webContents.capturePage()).toPNG(); if (b.length) fs.writeFileSync(path.join(dir, name + '.png'), b); };
+  // Cada paso tiene un tiempo máximo: si la ventana no responde, queda anotado y se sigue
+  const note = (m) => fs.appendFileSync(path.join(dir, 'console.txt'), `[paso ${new Date().toISOString().slice(11, 19)}] ${m}\n`);
+  const limit = (p, ms, what) => { let t; return Promise.race([p, new Promise((r) => { t = setTimeout(() => { note('sin respuesta: ' + what); r(null); }, ms); })]).finally(() => clearTimeout(t)); };
+  const shot = async (name) => { note('captura ' + name); try { const img = await limit(win.webContents.capturePage(), 20000, 'captura ' + name); const b = img && img.toPNG(); if (b && b.length) fs.writeFileSync(path.join(dir, name + '.png'), b); } catch (e) { note('captura falló ' + name + ': ' + e.message); } };
   win.webContents.on('console-message', (e, level, msg) => fs.appendFileSync(path.join(dir, 'console.txt'), `[${e.level ?? level}] ${e.message ?? msg}\n`));
   await wait(1200); await shot('0-splash');
   await wait(22000); await shot('1-home');
+  const js = (code) => limit(win.webContents.executeJavaScript(code).catch((e) => note('JS ' + e)), 150000, 'JS ' + code.slice(0, 60));
+  win.webContents.on('render-process-gone', (_e, d) => note('la ventana se cerró: ' + JSON.stringify(d)));
+  win.webContents.on('unresponsive', () => note('la ventana no responde'));
   // «Para ti»: la tarjeta de la derecha pasa al centro (grande y a color)
   await js("document.querySelector('.py-wrap .next')?.click()"); await wait(1500); await shot('1b-para-ti');
-  const js = (code) => win.webContents.executeJavaScript(code).catch((e) => fs.appendFileSync(path.join(dir, 'console.txt'), 'JS ' + e + '\n'));
   await js("document.querySelector('#view').scrollTop = 600"); await wait(1500); await shot('2-home-scroll');
   await js("document.querySelector('#view').scrollTop = 1300"); await wait(1500); await shot('2b-home-scroll');
   await js("document.querySelector('.shelf .card .kebab')?.click()"); await wait(600); await shot('3-menu');

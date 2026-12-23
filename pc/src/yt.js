@@ -721,7 +721,8 @@ export function rememberClient(index) {
   log('cliente preferido ahora', index);
 }
 
-export async function playable(id, seconds, attempt = 0) {
+/** maxTries: cuántos clientes probar como máximo (la revisión de audio solo prueba 2). */
+export async function playable(id, seconds, attempt = 0, maxTries = 6) {
   await init();
   // ANDROID_VR e iOS se cortan a los pocos segundos en conexiones normales: solo clientes web
   // MWEB con el token ligado al video o a la sesión (YouTube cambia cuál pide); luego TV y WEB
@@ -731,7 +732,7 @@ export async function playable(id, seconds, attempt = 0) {
   // El pedido como Smart TV arranca ya, en paralelo: si otro cliente falla, su espera ya corrió
   if (!attempt) tvsFetch(id).catch(() => {});
   const errors = [];
-  for (const entry of order.slice(attempt)) {
+  for (const entry of order.slice(attempt, attempt + maxTries)) {
     const [client, binding] = entry.split(':');
     if (client === 'VISIONOS' || client === 'TVS') {
       try {

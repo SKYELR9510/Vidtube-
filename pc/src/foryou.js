@@ -40,6 +40,8 @@ export class ForYouFeed {
     this.sources = [];
     this.waiting = new Map();
     this.discoverRound = 0;
+    /** Se cumple cuando «Para ti» terminó de cargar (las secciones esperan para no repetir sus videos). */
+    this.ready = new Promise((r) => { this.markReady = r; });
     this.offs = [
       onListening(() => this.#onListen()),
       Audio.onAudio(({ id, muted }) => this.#onAudio(id, muted)),
@@ -92,6 +94,7 @@ export class ForYouFeed {
       if (!this.items.length) this.error = (e && e.message) || String(e);
     } finally {
       this.loading = false;
+      this.markReady();
       if (!this.dead) this.onChange(this.items);
     }
   }

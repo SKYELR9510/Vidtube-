@@ -42,6 +42,8 @@ export const playback = { playingId: null, room: () => true };
 const pending = [];
 let running = false;
 let checks = 0;
+/** Si YouTube pide confirmar que no eres un bot, la revisión se detiene un rato (no insiste). */
+let pausedUntil = 0;
 
 /** Pide revisar estos videos (los ya revisados se saltan). Con [first] pasan delante. */
 export function enqueue(videos, first = false) {
@@ -65,7 +67,7 @@ async function work() {
       // El que está sonando lo revisa el reproductor mientras suena (dos lecturas del mismo
       // enlace a la vez pueden hacer que YouTube lo corte)
       if (playback.playingId === id) continue;
-      if (checks >= MAX_PER_SESSION) { sessionCleared.add(id); emit(id, false); continue; }
+      if (checks >= MAX_PER_SESSION || Date.now() < pausedUntil) { sessionCleared.add(id); emit(id, false); continue; }
       checks++;
       let verdict = null;
       try { verdict = await hasSilence(id); } catch (e) { YT.debug.push('revisión de audio: ' + ((e && e.message) || e)); }
@@ -113,8 +115,10 @@ function decode(buf) {
 /** true si algún punto del video está en silencio absoluto; null si no se pudo escuchar. */
 async function hasSilence(id) {
   let src;
-  try { src = await YT.playable(id, 0); } catch (e) {
+  // Solo 2 clientes: la revisión no debe gastar pedidos a YouTube como si fuera un video que ves
+  try { src = await YT.playable(id, 0, 0, 2); } catch (e) {
     if (isAgeRestricted(e)) markUnplayable(id);
+    if (/bot/i.test((e && e.message) || '')) { pausedUntil = Date.now() + 30 * 60e3; YT.debug.push('revisión de audio en pausa 30 min (YouTube pidió una pausa)'); }
     return null;
   }
   if (!src || src.live || src.progressive) return null;
