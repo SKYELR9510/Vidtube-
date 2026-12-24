@@ -50,11 +50,36 @@ object KidsFallback {
 
     /** ¿Vale la pena intentar el plan B con este error? */
     fun applies(e: Throwable): Boolean =
-        isBotCheck(e) || (
+        isBotCheck(e) || isDecipherFailure(e) || (
             e is ContentNotAvailableException &&
                 e.javaClass == ContentNotAvailableException::class.java &&
                 (e.message ?: "").contains("UNPLAYABLE", ignoreCase = true)
             )
+
+    /**
+     * El motor de NewPipe no pudo descifrar los enlaces porque YouTube cambió su reproductor
+     * (pasó el 22 de dic de 2026: «Could not find/parse deobfuscation function», o se queda sin
+     * ningún enlace: «Could not get any stream»). El plan B
+     * descifra con el solucionador de yt-dlp, que se actualiza solo desde GitHub.
+     */
+    fun isDecipherFailure(e: Throwable): Boolean {
+        var t: Throwable? = e
+        var depth = 0
+        while (t != null && depth < 6) {
+            if (t is ContentNotAvailableException) return false
+            val m = (t.message ?: "").lowercase()
+            // Sin ningún enlace usable: NewPipe descarta los que no pudo descifrar y termina así
+            if (t is org.schabi.newpipe.extractor.stream.StreamInfo.StreamExtractException) return true
+            if (t is org.schabi.newpipe.extractor.exceptions.ExtractionException &&
+                (DECIPHER_WORDS.any { it in m })
+            ) return true
+            if (t.javaClass.name.startsWith("org.mozilla.javascript")) return true
+            t = t.cause
+            depth++
+        }
+        return false
+    }
+    private val DECIPHER_WORDS = listOf("deobfuscat", "signature", "throttling", "decipher", "javascript", "player")
 
     /**
      * "Confirma que no eres un bot": YouTube desconfía de la red y bloquea al cliente de NewPipe
