@@ -226,7 +226,8 @@ object NowPlaying {
                 _state.value = _state.value?.copy(loading = false, error = friendlyError(e))
                 com.silva.vidtube.update.Updater.reportPlaybackResult(
                     success = false,
-                    networkError = e is IOException || e is ReCaptchaException ||
+                    // «Confirma que no eres un bot» depende de la red (VPN, datos), no de un cambio de YouTube
+                    networkError = e is IOException || e is ReCaptchaException || e is SignInConfirmNotBotException ||
                         e is AgeRestrictedContentException || e is GeographicRestrictionException,
                 )
                 // En reproducción automática, si un video falla probamos con el siguiente
@@ -702,7 +703,7 @@ object NowPlaying {
         // Antes salía el texto de YouTube en inglés («Got error LOGIN_REQUIRED: Sign in to confirm your age»)
         com.silva.vidtube.data.Unplayable.isAgeRestricted(e) ->
             "Este video tiene restricción de edad: YouTube solo lo muestra con una cuenta iniciada. Ya no aparecerá en tus listas."
-        e is SignInConfirmNotBotException -> "YouTube está pidiendo confirmar que no eres un bot. Espera un rato o cambia de red (WiFi/datos)."
+        e is SignInConfirmNotBotException -> "YouTube está pidiendo confirmar que no eres un bot. Si tienes una VPN encendida, apágala; si no, espera un rato o cambia de red (WiFi/datos)."
         e is GeographicRestrictionException -> "Este video no está disponible en tu país."
         e is ReCaptchaException -> "YouTube pidió verificación (captcha). Espera unos minutos e intenta de nuevo."
         e is ContentNotAvailableException -> notAvailableText(e.message)
