@@ -227,3 +227,8 @@ img { display: block; }
 .mix-badge .ic { margin-right: 4px; }
 /* Aviso del reproductor (partes calladas por derechos de autor) */
 .w-notice { position: absolute; left: 50%; top: 40px; z-index: 6; -webkit-transform: translateX(-50%); transform: translateX(-50%); max-width: 1300px; padding: 20px 34px; border-radius: 22px; background: rgba(16,17,20,.92); color: #fff; font-size: 28px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+
+/* Inicio completo: Top 10 con número grande al lado de cada tarjeta */
+.rank-row .card { position: relative; width: 500px; padding-left: 100px; box-sizing: border-box; }
+.rank-n { position: absolute; left: -4px; top: 96px; font-size: 170px; line-height: .8; font-weight: 900; color: transparent; -webkit-text-stroke: 4px #8b9099; letter-spacing: -.04em; }
+.rank-row .card.focus .rank-n { -webkit-text-stroke-color: #fff; }

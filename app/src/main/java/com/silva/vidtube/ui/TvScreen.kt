@@ -100,7 +100,7 @@ private fun categoryIcon(c: String): ImageVector = when (c) {
 private val categoryOrder = listOf("Noticias", "Deportes", "Música", "Infantil", "Películas", "Entretenimiento", "General")
 
 /** Favoritos de TV (solo en este celular). */
-private object TvFavorites {
+internal object TvFavorites {
     private fun prefs(c: Context) = c.getSharedPreferences("vidtube_tv", Context.MODE_PRIVATE)
     fun load(c: Context): Set<String> = prefs(c).getStringSet("favs", emptySet()).orEmpty().toSet()
     fun save(c: Context, s: Set<String>) { prefs(c).edit().putStringSet("favs", s).apply() }
@@ -144,22 +144,7 @@ fun TvContent(onVideo: (VideoItem) -> Unit, query: String = "") {
         if (checkAll()) TvLiveCache.save(ytLive, live)
     }
 
-    fun play(c: PanelChannel) {
-        val yt = c.youtube?.let { ytLive[it] }
-        when {
-            yt != null -> onVideo(yt)
-            c.url.isNotEmpty() -> {
-                com.silva.vidtube.player.NowPlaying.alternates[c.url] = c.backups
-                onVideo(
-                    VideoItem(
-                        url = c.url, title = c.name, thumbnail = c.cover ?: c.logo, channelName = c.name, channelUrl = null,
-                        channelAvatar = c.logo, durationSec = 0, views = -1, uploaded = null, isLive = true,
-                    )
-                )
-            }
-            else -> android.widget.Toast.makeText(context, "${c.name} no está transmitiendo ahora.", android.widget.Toast.LENGTH_LONG).show()
-        }
-    }
+    fun play(c: PanelChannel) = openPanelChannel(c, c.youtube?.let { ytLive[it] }, context, onVideo)
 
     // Filtros: Todos, Favoritos (si hay), Nacionales (si hay) y las categorías que existan
     val filters = buildList {
@@ -223,6 +208,26 @@ fun TvContent(onVideo: (VideoItem) -> Unit, query: String = "") {
                 }
             }
         }
+    }
+}
+
+/**
+ * Abre un canal de TV del panel: su transmisión de YouTube si está en vivo, si no su señal propia
+ * (con sus respaldos). Lo usan TV abierta y la fila «En vivo ahora» del Inicio.
+ */
+internal fun openPanelChannel(c: PanelChannel, yt: VideoItem?, context: Context, onVideo: (VideoItem) -> Unit) {
+    when {
+        yt != null -> onVideo(yt)
+        c.url.isNotEmpty() -> {
+            com.silva.vidtube.player.NowPlaying.alternates[c.url] = c.backups
+            onVideo(
+                VideoItem(
+                    url = c.url, title = c.name, thumbnail = c.cover ?: c.logo, channelName = c.name, channelUrl = null,
+                    channelAvatar = c.logo, durationSec = 0, views = -1, uploaded = null, isLive = true,
+                )
+            )
+        }
+        else -> android.widget.Toast.makeText(context, "${c.name} no está transmitiendo ahora.", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -410,7 +415,7 @@ private fun TvCard(c: PanelChannel, isLive: Boolean?, fav: Boolean, onFav: () ->
 }
 
 /** Resultado de la última revisión de canales en vivo (2 minutos): volver a TV abierta no repite todo. */
-private object TvLiveCache {
+internal object TvLiveCache {
     private const val TTL_MS = 2 * 60_000L
     private var at = 0L
     var ytLive: Map<String, VideoItem?> = emptyMap(); private set

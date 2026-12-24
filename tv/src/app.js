@@ -244,10 +244,12 @@ function catChips() {
   box.appendChild(more);
   return r;
 }
-function discover() {
+function discover(all) {
   const tiles = [['Películas', 'peliculas', 'movie', '#7a1020'], ['Series', 'series', 'tv', '#3b2a8a'], ['Música', 'musica', 'music', '#8a1f6e'],
     ['Deportes', 'deportes', 'sports', '#16704a'], ['Infantil', 'infantil', 'kids', '#a8611a'], ['Tecnología', 'tecnologia', 'tech', '#1a5f8a']];
-  const r = el('<section class="row"><h2>Descubre<small>Explora por categoría</small></h2><div class="row-scroll"></div></section>');
+  if (all) tiles.push(['Noticias', 'noticias', 'news', '#5a4a1a'], ['Videojuegos', 'videojuegos', 'game', '#2e5a8a'], ['Conciertos', 'conciertos', 'mic', '#6e2a5b'],
+    ['Podcasts', 'podcasts', 'mic', '#2a6e6a'], ['En vivo', 'envivo', 'live', '#3a3f4a']);
+  const r = el(`<section class="row"><h2>${all ? 'Explorar categorías' : 'Descubre'}<small>Explora por categoría</small></h2><div class="row-scroll"></div></section>`);
   tiles.forEach(([l, q, ic, c]) => {
     const t = el(`<button class="f disc" style="background:linear-gradient(150deg,${c},#101114 85%)"><span class="disc-ic">${icon(ic, 90)}</span><b>${esc(l)}</b><small>Explorar ›</small></button>`);
     t.onclick = () => go('cat', { id: q });
@@ -286,28 +288,78 @@ function homeTodo() {
   let topIds = null;
   const top = () => topIds || (topIds = new Set(car.feed.items.slice(0, 10).map((p) => p.video.id)));
   const none = { videos: [] };
-  const secs = [
-    ['trend', 'Tendencias', 'Lo que está sonando ahora', () => loadTrending().then((t) => splitSections({ trend: t.videos }, top()).trend)],
-    ['popular', 'Populares', 'Lo más visto del mes', () => Promise.all([loadTrending().catch(() => none), loadPopular()]).then((r) => splitSections({ trend: r[0].videos, popular: r[1].videos }, top()).popular)],
-    ['new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([loadTrending().catch(() => none), loadPopular().catch(() => none), loadNew()]).then((r) => splitSections({ trend: r[0].videos, popular: r[1].videos, new: r[2].videos }, top()).new)],
-  ];
   const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); e.target._load(); } }), { root: view, rootMargin: '500px' });
   offs.push(() => io.disconnect());
-  secs.forEach(([key, title, sub, load]) => {
+  /** Pone la fila nueva en lugar de la de carga (sin perder el foco si estaba ahí). */
+  const swap = (holder, r) => {
+    const keep = focused && holder.contains(focused);
+    if (!holder.parentNode) return;
+    if (r) { holder.parentNode.replaceChild(r, holder); if (keep) setFocus(r.querySelector('.f')); }
+    else { if (keep) move('down'); holder.parentNode.removeChild(holder); }
+  };
+  /** Fila que se pide recién al llegar a ella: load() devuelve la fila armada, o null si no hay nada. */
+  const lazyRow = (title, sub, load) => {
     const holder = el(`<section class="row"><h2>${esc(title)}<small>${esc(sub)}</small></h2><div class="row-scroll">${skeleton()}</div></section>`);
-    const shortsHolder = el('<div></div>');
     view.appendChild(holder);
-    view.appendChild(shortsHolder);
-    holder._load = () => {
-      topReady.then(load).then((list) => {
-        const keep = focused && holder.contains(focused);
-        if (list.length) { const r = row(title, list, sub); holder.parentNode && holder.parentNode.replaceChild(r, holder); if (keep) setFocus(r.querySelector('.f')); }
-        else if (holder.parentNode) holder.parentNode.removeChild(holder);
-      }).catch(() => { if (holder.parentNode) holder.parentNode.removeChild(holder); });
-      loadShortsRow(key).then((list) => { if (list.length >= 2) shortsHolder.appendChild(row(SHORTS[key].title, list.slice(0, 15))); }).catch(() => {});
-    };
+    holder._load = () => Promise.resolve().then(load).then((r) => swap(holder, r)).catch(() => swap(holder, null));
     io.observe(holder);
-  });
+    return holder;
+  };
+  // Tendencias: las 10 primeras van al Top 10 y la fila Tendencias sigue con las demás
+  let trendP = null;
+  const trendSplit = () => trendP || (trendP = topReady.then(() => loadTrending()).then((t) => {
+    const all = splitSections({ trend: t.videos }, top(), 25).trend;
+    return all.length >= 13 ? { top10: all.slice(0, 10), rest: all.slice(10) } : { top10: [], rest: all };
+  }));
+  const allTrend = () => trendSplit().then((t) => t.top10.concat(t.rest)).catch(() => []);
+  const mainSec = (key, title, sub, load) => {
+    const shortsHolder = el('<div></div>');
+    lazyRow(title, sub, () => {
+      loadShortsRow(key).then((list) => { if (list.length >= 2) shortsHolder.appendChild(row(SHORTS[key].title, list.slice(0, 15))); }).catch(() => {});
+      return topReady.then(load).then((list) => (list.length ? row(title, list, sub) : null));
+    });
+    view.appendChild(shortsHolder);
+  };
+
+  // Novedades de tus canales
+  if (store.subs.length) {
+    const subs = store.subs.slice(0, 12);
+    const av = el('<section class="row"><h2>Novedades de tus canales<small>Lo último de los canales que sigues</small></h2><div class="row-scroll ch-row"></div></section>');
+    subs.forEach((c) => {
+      const b = el(`<button class="f ch"><div class="avatar">${c.avatar ? `<img src="${esc(c.avatar)}">` : ''}</div><span>${esc(c.name)}</span></button>`);
+      b.onclick = () => go('channel', { id: c.id });
+      av.querySelector('.row-scroll').appendChild(b);
+    });
+    view.appendChild(av);
+    lazyRow('Lo nuevo de tus canales', 'Videos recientes', () => Promise.all(subs.map((c) => YT.withTimeout(YT.channelLatest(c.id, 3), 6000, [])))
+      .then((lists) => { const l = interleave(lists).filter((v) => !v.short && !v.live).slice(0, 15); return l.length ? row('Lo nuevo de tus canales', l, 'Videos recientes') : null; }));
+  }
+  // Top 10 de hoy (estilo ranking)
+  lazyRow('Top 10 de hoy', 'Lo que más se está viendo', () => trendSplit().then((t) => {
+    if (!t.top10.length) return null;
+    const r = row('Top 10 de hoy', t.top10, 'Lo que más se está viendo');
+    r.classList.add('rank-row');
+    [].slice.call(r.querySelectorAll('.card')).forEach((c, i) => c.insertAdjacentHTML('afterbegin', `<span class="rank-n">${i + 1}</span>`));
+    return r;
+  }));
+  mainSec('trend', 'Tendencias', 'Lo que está sonando ahora', () => trendSplit().then((t) => t.rest));
+  // En vivo ahora: directos de tus canales y los del momento
+  lazyRow('En vivo ahora', 'Directos de este momento', () => Promise.all([
+    Promise.all(store.subs.slice(0, 12).map((c) => YT.withTimeout(YT.channelLatest(c.id, 3), 6000, []))).then((l) => [].concat.apply([], l).filter((v) => v.live)),
+    YT.withTimeout(YT.category('envivo').then((p) => p.videos), 9000, []),
+  ]).then((lists) => { const l = interleave(lists).filter((v) => v.live).slice(0, 15); return l.length ? row('En vivo ahora', l, 'Directos de este momento') : null; }));
+  // Películas y series completas (sin tráileres)
+  lazyRow('Películas y series', 'Completas, para ver ahora', () => Promise.all([
+    YT.withTimeout(YT.category('peliculas').then((p) => p.videos), 10000, []),
+    YT.withTimeout(YT.category('series').then((p) => p.videos), 10000, []),
+  ]).then((lists) => { const l = interleave(lists).slice(0, 15); return l.length ? row('Películas y series', l, 'Completas, para ver ahora') : null; }));
+  mainSec('popular', 'Populares', 'Lo más visto del mes', () => Promise.all([allTrend(), loadPopular()]).then((r) => splitSections({ trend: r[0], popular: r[1].videos }, top()).popular));
+  mainSec('new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([allTrend(), loadPopular().catch(() => none), loadNew()]).then((r) => splitSections({ trend: r[0], popular: r[1].videos, new: r[2].videos }, top()).new));
+  // Lo guardaste para después (Mi lista)
+  const later = store.later.filter((v) => !v.short && visible(v) && !(v.seconds && position(v.id) >= v.seconds * 0.95)).slice(0, 15);
+  if (later.length) view.appendChild(row('Lo guardaste para después', later, 'Tu lista de Ver más tarde'));
+  // Explorar categorías
+  view.appendChild(discover(true));
   const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
   offs.push(() => clearTimeout(pre));
   return () => offs.forEach((f) => f());

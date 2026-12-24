@@ -48,6 +48,7 @@ import com.silva.vidtube.data.AudioCheck
 import com.silva.vidtube.data.FeedEntry
 import com.silva.vidtube.data.HomeMix
 import com.silva.vidtube.data.HomePrefs
+import com.silva.vidtube.data.Library
 import com.silva.vidtube.data.VideoItem
 import kotlinx.coroutines.flow.collectLatest
 
@@ -65,6 +66,7 @@ fun HomeTodo(
     onShorts: (List<VideoItem>) -> Unit,
     header: LazyListScope.() -> Unit,
     modifier: Modifier = Modifier,
+    onMovie: (Long, Boolean) -> Unit = { _, _ -> },
 ) {
     val feed = vm.forYou
     LaunchedEffect(Unit) { feed.loadIfNeeded() }
@@ -90,15 +92,18 @@ fun HomeTodo(
     val newItems = vm.newVideos.items
     // Lo que ya está al inicio del carrusel no se repite en Tendencias (pasa con cuentas nuevas)
     val carouselTop = remember(feed.items.take(10)) { feed.items.take(10).map { it.video.url }.toHashSet() }
-    val trend = remember(trendItems, carouselTop, hidden, blocked, muted, cleared) {
-        videosOf(trendItems).filter { it.url !in carouselTop && ok(it) }.take(ROW)
+    // Las 10 primeras tendencias van al Top 10; la fila Tendencias sigue con las demás
+    val trendAll = remember(trendItems, carouselTop, hidden, blocked, muted, cleared) {
+        videosOf(trendItems).filter { it.url !in carouselTop && ok(it) }.take(TOP + ROW)
     }
-    val popular = remember(popularItems, trend, hidden, blocked, muted, cleared) {
-        val skip = trend.map { it.url }.toHashSet()
+    val top10 = remember(trendAll) { if (trendAll.size >= TOP + 3) trendAll.take(TOP) else emptyList() }
+    val trend = remember(trendAll, top10) { trendAll.drop(top10.size) }
+    val popular = remember(popularItems, trendAll, hidden, blocked, muted, cleared) {
+        val skip = trendAll.map { it.url }.toHashSet()
         videosOf(popularItems).filter { it.url !in skip && ok(it) }.take(ROW)
     }
-    val newest = remember(newItems, trend, popular, hidden, blocked, muted, cleared) {
-        val skip = (trend + popular).map { it.url }.toHashSet()
+    val newest = remember(newItems, trendAll, popular, hidden, blocked, muted, cleared) {
+        val skip = (trendAll + popular).map { it.url }.toHashSet()
         videosOf(newItems).filter { it.url !in skip && ok(it) }.take(ROW)
     }
     // Los mixes de las secciones también se revisan (los que no están listos esperan)
@@ -106,10 +111,45 @@ fun HomeTodo(
         AudioCheck.enqueue((videosOf(trendItems).take(20) + videosOf(popularItems).take(20) + videosOf(newItems).take(20)))
     }
 
+    // Secciones nuevas del Inicio completo
+    val subs by Library.subscriptions.collectAsState()
+    LaunchedEffect(subs.size) { if (vm.subsVideos.loaded) vm.subsVideos.refresh() }
+    val subsItems = vm.subsVideos.items
+    val fromSubs = remember(subsItems, subs, hidden, blocked, muted, cleared) {
+        if (subs.isEmpty()) emptyList() else videosOf(subsItems).filter { ok(it) }.take(ROW)
+    }
+    val liveItems = vm.liveVideos.items
+    val liveNow = remember(liveItems, hidden, blocked) {
+        videosOf(liveItems).filter { HomePrefs.allowed(it, hidden, blocked) }.take(ROW)
+    }
+    val panelTitles by com.silva.vidtube.data.PanelLinks.titles.collectAsState()
+    val later by Library.watchLater.collectAsState()
+    val laterShown = remember(later, hidden, blocked) {
+        later.filter { HomePrefs.allowed(it, hidden, blocked) && (progressOf(it) ?: 0f) < 0.95f }.take(ROW)
+    }
+    val country = remember { trendCountryName() }
+
     LazyColumn(modifier.fillMaxSize()) {
         header()
         item("py_title") { SectionTitle("Para ti", subtitle = "Según lo que escuchas") }
         item("py") { ForYouCarousel(feed, onVideo, onChannel) }
+        if (subs.isNotEmpty()) {
+            item("subs_t") {
+                LaunchedEffect(Unit) { vm.subsVideos.loadIfNeeded() }
+                SectionTitle("Novedades de tus canales", onMore = { onMore("subs", "Suscripciones") }, subtitle = "Lo último de los canales que sigues")
+            }
+            item("subs_a") { SubsAvatarsRow(subs.take(20), onChannel) }
+            item("subs_v") {
+                when {
+                    fromSubs.isNotEmpty() -> VideoShelf(fromSubs, onVideo, onChannel)
+                    !vm.subsVideos.loaded || vm.subsVideos.loading -> ShelfSkeleton()
+                }
+            }
+        }
+        item("top_t") {
+            if (top10.isNotEmpty()) SectionTitle("Top 10 en $country hoy", subtitle = "Lo que más se está viendo")
+        }
+        item("top_v") { if (top10.isNotEmpty()) RankedShelf(top10, onVideo, onChannel) }
         homeSection(
             key = "tend", title = "Tendencias", subtitle = "Lo que está sonando ahora",
             onMore = { onMore("todo", "Tendencias") },
@@ -117,6 +157,21 @@ fun HomeTodo(
             shortsTitle = "Shorts en tendencia", shorts = vm.shortsRow(ShortsKind.TRENDING),
             onVideo = onVideo, onChannel = onChannel, onShorts = onShorts,
         )
+        item("live_t") {
+            LaunchedEffect(Unit) { vm.liveVideos.loadIfNeeded() }
+            val channels by com.silva.vidtube.data.PanelLinks.channels.collectAsState()
+            if (channels.isNotEmpty() || liveNow.isNotEmpty()) {
+                SectionTitle("En vivo ahora", onMore = { onMore("live", "En vivo") }, subtitle = "Tu TV abierta y directos de este momento")
+            }
+        }
+        item("live_c") { PanelLiveRow(onVideo) }
+        item("live_v") { if (liveNow.isNotEmpty()) VideoShelf(liveNow, onVideo, onChannel) }
+        if (panelTitles.isNotEmpty()) {
+            item("panel_t") {
+                SectionTitle("Películas y series", onMore = { vm.selected = "c:peliculas" }, subtitle = "Lo último que se agregó a Vidtube")
+            }
+            item("panel_v") { PanelTitlesRow(panelTitles.take(ROW), onMovie) }
+        }
         homeSection(
             key = "pop", title = "Populares", subtitle = "Lo más visto del mes",
             onMore = { onMore("sec:populares", "Populares") },
@@ -131,11 +186,20 @@ fun HomeTodo(
             shortsTitle = "Shorts nuevos", shorts = vm.shortsRow(ShortsKind.NEW),
             onVideo = onVideo, onChannel = onChannel, onShorts = onShorts,
         )
+        if (laterShown.isNotEmpty()) {
+            item("later_t") {
+                SectionTitle("Lo guardaste para después", onMore = { onMore("sec:guardados", "Ver más tarde") }, subtitle = "Tu lista de Ver más tarde")
+            }
+            item("later_v") { VideoShelf(laterShown, onVideo, onChannel) }
+        }
+        item("cats_t") { SectionTitle("Explorar categorías") }
+        item("cats") { DiscoverGrid(homeCategoryTiles) { vm.selected = it.id } }
         item("end") { Spacer(Modifier.height(VSpace.lg)) }
     }
 }
 
 private const val ROW = 15
+private const val TOP = 10
 
 private fun videosOf(items: List<FeedEntry>): List<VideoItem> =
     items.asSequence().filterIsInstance<FeedEntry.Video>().map { it.video }.toList()

@@ -3,6 +3,7 @@ import * as YT from './yt.js';
 import { icon } from './icons.js';
 import { createPlayer } from './player.js';
 import { tvRoutes } from './tvabierta.js';
+import * as Panel from './panel.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
   isDisliked, toggleDislike, clearDislike, removeSearch,
@@ -458,6 +459,66 @@ async function loadHome(cat) {
   return { videos: mixed, recent, more: () => YT.search(base[0]).then((p) => ({ videos: p.videos, more: p.more })) };
 }
 
+// ---------- Inicio completo: piezas de las secciones nuevas ----------
+/** País de las tendencias (el del idioma del sistema; Perú si no se sabe). */
+function trendCountry() {
+  try {
+    const code = (navigator.language || '').split('-')[1];
+    const name = code && new Intl.DisplayNames(['es'], { type: 'region' }).of(code.toUpperCase());
+    return name || 'Perú';
+  } catch { return 'Perú'; }
+}
+/** Top 10: número grande con borde junto a cada tarjeta. */
+function rankShelf(videos) {
+  const wrap = shelf([], { cls: 'shelf-rank' });
+  const row = wrap.querySelector('.shelf');
+  videos.forEach((v, i) => {
+    const it = el(`<div class="rank-item"><span class="rank-n" aria-hidden="true">${i + 1}</span></div>`);
+    it.appendChild(card(v, { list: videos, noAvatar: true }));
+    row.appendChild(it);
+  });
+  return wrap;
+}
+/** Canales de TV abierta para «En vivo ahora»: favoritos y nacionales primero; se ocultan los que no tienen señal. */
+async function homeTvRow() {
+  if (!Panel.hasPanel()) return null;
+  let list = Panel.cachedChannels();
+  if (!list || !list.length) list = await Panel.channels();
+  if (!list.length) return null;
+  let favs; try { favs = new Set(JSON.parse(localStorage.getItem('vt_tv_favs') || '[]')); } catch { favs = new Set(); }
+  const pick = [...list].sort((a, b) => (favs.has(b.name) - favs.has(a.name)) || (b.national - a.national)).slice(0, 12);
+  const row = el('<div class="home-tv" role="list" aria-label="Canales de TV abierta"></div>');
+  pick.forEach((c) => {
+    const b = el(`<button class="home-tvc" role="listitem" aria-label="${esc(c.name)}">
+        <span class="home-tvc-img">${c.cover ? `<img class="cov" src="${esc(c.cover)}" alt="" loading="lazy">` : c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy">` : `<b>${esc(c.name.slice(0, 2).toUpperCase())}</b>`}</span>
+        <span class="home-tvc-n">${esc(c.name)}</span><small>${esc(c.category)}</small></button>`);
+    b.onclick = () => go('tvplay', { ch: c });
+    row.appendChild(b);
+    // Se revisa la señal de los que se muestran: sin señal, se ocultan; con señal, «EN VIVO»
+    if (c.url) Panel.isUp(c.url, 8000).then((up) => {
+      if (!up) b.remove();
+      else b.querySelector('.home-tvc-img').insertAdjacentHTML('beforeend', '<span class="tv-live">EN VIVO</span>');
+    }).catch(() => {});
+  });
+  return row;
+}
+const HOME_CATS = [
+  ['peliculas', 'Películas', 'movie', '#7a1020'], ['series', 'Series', 'tv', '#3b2a8a'], ['musica', 'Música', 'music', '#8a1f6e'],
+  ['deportes', 'Deportes', 'sports', '#16704a'], ['noticias', 'Noticias', 'news', '#5a4a1a'], ['infantil', 'Infantil', 'kids', '#a8611a'],
+  ['videojuegos', 'Videojuegos', 'game', '#2e5a8a'], ['conciertos', 'Conciertos', 'mic', '#6e2a5b'], ['podcasts', 'Podcasts', 'mic', '#2a6e6a'],
+  ['tecnologia', 'Tecnología', 'tech', '#1a5f8a'], ['tvabierta', 'TV abierta', 'tv', '#8a3a1a'], ['envivo', 'En vivo', 'live', '#3a3f4a'],
+];
+function homeCategories() {
+  const box = el(`<div class="home-cats"><div class="section"><div class="sec-t"><h2>Explorar categorías</h2></div></div><div class="discover"></div></div>`);
+  const g = box.querySelector('.discover');
+  HOME_CATS.forEach(([q, label, ic, c]) => {
+    const t = el(`<button class="disc" style="--c:${c}"><span class="disc-ic">${icon(ic, 64)}</span><b>${esc(label)}</b><small>Explorar ${icon('chevron', 16)}</small></button>`);
+    t.onclick = () => (q === 'tvabierta' ? go('tvabierta') : go('home', { cat: q }, false));
+    g.appendChild(t);
+  });
+  return box;
+}
+
 // ---------- Nuevo Inicio («Todo») ----------
 /**
  * «Todo» del Inicio, como en Android: Seguir viendo, «Para ti» como carrusel infinito según lo que
@@ -484,35 +545,98 @@ function homeTodo(body) {
   const topReady = YT.withTimeout(car.feed.ready, 8000, null);
   let topIds = null;
   const top = () => topIds || (topIds = new Set(car.feed.items.slice(0, 10).map((p) => p.video.id)));
-  const secs = [
-    ['trend', 'Tendencias', 'Lo que está sonando ahora', () => Promise.all([loadTrending()]).then(([t]) => splitSections({ trend: t.videos }, top()).trend)],
-    ['popular', 'Populares', 'Lo más visto del mes', () => Promise.all([loadTrending().catch(() => ({ videos: [] })), loadPopular()])
-      .then(([t, p]) => splitSections({ trend: t.videos, popular: p.videos }, top()).popular)],
-    ['new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([loadTrending().catch(() => ({ videos: [] })), loadPopular().catch(() => ({ videos: [] })), loadNew()])
-      .then(([t, p, n]) => splitSections({ trend: t.videos, popular: p.videos, new: n.videos }, top()).new)],
-  ];
   const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); e.target._load(); } }), { root: view, rootMargin: '400px' });
   offs.push(() => io.disconnect());
-  for (const [key, title, sub, load] of secs) {
+  /** Bloque que se arma recién al llegar a él. fill(box, holder) devuelve una promesa: false = no hay nada (se quita). */
+  const block = (key, title, sub, onMore, fill, sk = 5) => {
     const box = el(`<div class="home-sec" data-sec="${key}"></div>`);
-    box.appendChild(section(title, () => go('more', { cat: 'sec:' + key, title }), sub));
-    const holder = el(`<div class="sk-row">${skCards(5)}</div>`);
+    box.appendChild(section(title, onMore, sub));
+    const holder = el(`<div class="sk-row">${skCards(sk)}</div>`);
     box.appendChild(holder);
-    const shortsBox = el('<div></div>');
-    box.appendChild(shortsBox);
     body.appendChild(box);
-    box._load = () => {
-      topReady.then(load).then((list) => {
-        if (list.length) holder.replaceWith(shelf(list)); else box.remove();
-      }).catch(() => box.remove());
-      loadShortsRow(key).then((list) => {
-        if (list.length < 2) return;
-        shortsBox.appendChild(el(`<div class="section sub-sec"><div class="sec-t"><h2>${esc(SHORTS[key].title)}</h2></div></div>`));
-        shortsBox.appendChild(shelf(list.slice(0, 15), { short: true, cls: 'shelf-shorts' }));
-      }).catch(() => {});
-    };
+    box._load = () => Promise.resolve().then(() => fill(box, holder)).then((ok) => { if (ok === false) box.remove(); }).catch(() => box.remove());
     io.observe(box);
+    return box;
+  };
+  // Tendencias: las 10 primeras van al Top 10 y la fila Tendencias sigue con las demás
+  let trendP = null;
+  const trendSplit = () => trendP || (trendP = topReady.then(() => loadTrending()).then((t) => {
+    const all = splitSections({ trend: t.videos }, top(), 25).trend;
+    return all.length >= 13 ? { top10: all.slice(0, 10), rest: all.slice(10) } : { top10: [], rest: all };
+  }));
+  const shortsUnder = (box, key) => loadShortsRow(key).then((list) => {
+    if (list.length < 2) return;
+    box.appendChild(el(`<div class="section sub-sec"><div class="sec-t"><h2>${esc(SHORTS[key].title)}</h2></div></div>`));
+    box.appendChild(shelf(list.slice(0, 15), { short: true, cls: 'shelf-shorts' }));
+  }).catch(() => {});
+  const mainSec = (key, title, sub, load) => block(key, title, sub, () => go('more', { cat: 'sec:' + key, title }), (box, holder) => {
+    shortsUnder(box, key);
+    return topReady.then(load).then((list) => {
+      if (!list.length) { if (box.querySelector('.shelf-shorts')) { holder.remove(); return true; } return false; }
+      holder.replaceWith(shelf(list));
+      return true;
+    });
+  });
+
+  // Novedades de tus canales
+  if (store.subs.length) {
+    block('subs', 'Novedades de tus canales', 'Lo último de los canales que sigues', () => go('subs'), async (box, holder) => {
+      const subs = store.subs.slice(0, 12);
+      const av = el('<div class="home-avs"></div>');
+      subs.forEach((c) => {
+        const b = el(`<button class="home-av" title="${esc(c.name)}"><span>${c.avatar ? `<img src="${esc(c.avatar)}" alt="" loading="lazy">` : esc((c.name || '?').slice(0, 1))}</span><small>${esc(c.name)}</small></button>`);
+        b.onclick = () => go('channel', { id: c.id });
+        av.appendChild(b);
+      });
+      holder.before(av);
+      const lists = await Promise.all(subs.map((c) => YT.withTimeout(YT.channelLatest(c.id, 3), 6000, [])));
+      const list = interleave(lists).filter((v) => !v.short && !v.live && visible(v)).slice(0, 15);
+      if (list.length) holder.replaceWith(shelf(list)); else holder.remove();
+      return true;
+    });
   }
+  // Top 10 de hoy (estilo ranking)
+  block('top10', `Top 10 en ${trendCountry()} hoy`, 'Lo que más se está viendo', null, (box, holder) => trendSplit().then(({ top10 }) => {
+    if (!top10.length) return false;
+    holder.replaceWith(rankShelf(top10));
+    return true;
+  }));
+  mainSec('trend', 'Tendencias', 'Lo que está sonando ahora', () => trendSplit().then((t) => t.rest));
+  // En vivo ahora: tu TV abierta y los directos del momento
+  block('live', 'En vivo ahora', 'Tu TV abierta y directos de este momento', () => go('home', { cat: 'envivo' }, false), async (box, holder) => {
+    const tv = await homeTvRow().catch(() => null);
+    if (tv) holder.before(tv);
+    const lists = await Promise.all([
+      Promise.all(store.subs.slice(0, 12).map((c) => YT.withTimeout(YT.channelLatest(c.id, 3), 6000, []))).then((l) => l.flat().filter((v) => v.live)),
+      YT.withTimeout(YT.category('envivo').then((p) => p.videos), 9000, []),
+    ]);
+    const list = interleave(lists).filter((v) => v.live && visible(v)).slice(0, 15);
+    if (list.length) holder.replaceWith(shelf(list)); else holder.remove();
+    return !!(tv || list.length);
+  });
+  // Películas y series completas (sin tráileres)
+  block('movies', 'Películas y series', 'Completas, para ver ahora', () => go('home', { cat: 'peliculas' }, false), async (box, holder) => {
+    const [m, s] = await Promise.all([
+      YT.withTimeout(YT.category('peliculas').then((p) => p.videos), 10000, []),
+      YT.withTimeout(YT.category('series').then((p) => p.videos), 10000, []),
+    ]);
+    const list = interleave([m, s]).filter(visible).slice(0, 15);
+    if (!list.length) return false;
+    holder.replaceWith(shelf(list));
+    return true;
+  });
+  mainSec('popular', 'Populares', 'Lo más visto del mes', () => Promise.all([trendSplit().catch(() => ({ top10: [], rest: [] })), loadPopular()])
+    .then(([t, p]) => splitSections({ trend: [...t.top10, ...t.rest], popular: p.videos }, top()).popular));
+  mainSec('new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([trendSplit().catch(() => ({ top10: [], rest: [] })), loadPopular().catch(() => ({ videos: [] })), loadNew()])
+    .then(([t, p, n]) => splitSections({ trend: [...t.top10, ...t.rest], popular: p.videos, new: n.videos }, top()).new));
+  // Lo guardaste para después (Mi lista)
+  const later = store.later.filter((x) => !x.short && visible(x) && (progressOf(x)?.pct || 0) < 95).slice(0, 15);
+  if (later.length) {
+    body.appendChild(section('Lo guardaste para después', () => go('list', { kind: 'later', title: 'Mi lista (Ver más tarde)' }), 'Tu lista de Ver más tarde'));
+    body.appendChild(shelf(later));
+  }
+  // Explorar categorías
+  body.appendChild(homeCategories());
   // Tendencias se adelanta un poco después de «Para ti» (es lo primero que verás al bajar)
   const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
   offs.push(() => clearTimeout(pre));

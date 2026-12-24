@@ -141,6 +141,7 @@ private suspend fun loadChipNow(id: String): PagedResult = when {
     id == "sec:tendencias" -> loadAllTrending()
     id == "sec:populares" -> loadPopular()
     id == "sec:nuevos" -> loadNewReleases()
+    id == "sec:guardados" -> watchLaterResult()
     id.startsWith("i:") -> Repository.freshSearch(id.removePrefix("i:"))
     // Tus feeds: lo más reciente del tema que escribiste (y si hay poco, la búsqueda normal)
     id.startsWith("f:") -> {
@@ -191,6 +192,9 @@ class HomeViewModel : ViewModel() {
     val trendVideos = Paged(viewModelScope, cacheKey = "home:sec:tendencias") { loadAllTrending() }
     val popularVideos = Paged(viewModelScope, cacheKey = "home:sec:populares") { loadPopular() }
     val newVideos = Paged(viewModelScope, cacheKey = "home:sec:nuevos") { loadNewReleases() }
+    /** Novedades de tus canales y En vivo ahora (Inicio completo). */
+    val subsVideos = Paged(viewModelScope, cacheKey = "home:sec:canales") { loadSubsRow() }
+    val liveVideos = Paged(viewModelScope) { loadLiveRow() }
     private val shortsRows = ShortsKind.entries.associateWith { k ->
         Paged(viewModelScope, cacheKey = "home:shorts:" + k.name.lowercase()) { loadShortsRow(k) }
     }
@@ -202,7 +206,7 @@ class HomeViewModel : ViewModel() {
         todoRefreshing = true
         com.silva.vidtube.data.Repository.clearSubscriptionCache()
         forYou.refresh()
-        (listOf(trendVideos, popularVideos, newVideos) + shortsRows.values).forEach { if (it.loaded) it.refresh() }
+        (listOf(trendVideos, popularVideos, newVideos, subsVideos, liveVideos) + shortsRows.values).forEach { if (it.loaded) it.refresh() }
     }
 
     /** Un feed propio cambió o se borró: se vuelve a cargar desde cero. */
@@ -386,7 +390,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth().weight(1f).nestedScroll(hideOnScroll),
         ) {
             if (paged == null) {
-                HomeTodo(vm, onVideo, onChannel, onMore, onShorts, header = tip)
+                HomeTodo(vm, onVideo, onChannel, onMore, onShorts, header = tip, onMovie = onMovie)
             } else key(vm.selected) {
                 val listState = rememberLazyListState()
                 if (moviesChip || seriesChip) KeepListAtTop(listState, moviesVm.rows.size)
