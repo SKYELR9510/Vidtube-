@@ -47,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -104,27 +106,8 @@ suspend fun loadLiveRow(): PagedResult = coroutineScope {
 fun watchLaterResult(): PagedResult =
     PagedResult(Library.watchLater.value.map { FeedEntry.Video(it, "En tu lista") }, null)
 
-/** País de las tendencias, para el título del Top 10 («Perú»). */
-fun trendCountryName(): String = runCatching {
-    val code = org.schabi.newpipe.extractor.NewPipe.getPreferredContentCountry().countryCode
-    java.util.Locale("", code).getDisplayCountry(java.util.Locale("es")).replaceFirstChar { it.uppercase() }
-}.getOrNull()?.takeIf { it.isNotBlank() } ?: "Perú"
-
-/** Cuadros de Explorar categorías (al final del Inicio; abren el chip de esa categoría). */
-val homeCategoryTiles = listOf(
-    DiscoverTile("c:peliculas", "Películas", Icons.Outlined.Movie, 0xFF7A1020),
-    DiscoverTile("c:series", "Series", Icons.Outlined.Tv, 0xFF3B2A8A),
-    DiscoverTile("trending_music", "Música", Icons.Outlined.MusicNote, 0xFF8A1F6E),
-    DiscoverTile("c:deportes", "Deportes", Icons.Outlined.SportsSoccer, 0xFF16704A),
-    DiscoverTile("c:noticias", "Noticias", Icons.Outlined.Newspaper, 0xFF5A4A1A),
-    DiscoverTile("c:infantil", "Infantil", Icons.Outlined.ChildCare, 0xFFA8611A),
-    DiscoverTile("trending_gaming", "Videojuegos", Icons.Outlined.SportsEsports, 0xFF2E5A8A),
-    DiscoverTile("c:conciertos", "Conciertos", Icons.Outlined.Mic, 0xFF6E2A5B),
-    DiscoverTile("trending_podcasts_episodes", "Podcasts", Icons.Outlined.Podcasts, 0xFF2A6E6A),
-    DiscoverTile("c:tecnologia", "Tecnología", Icons.Outlined.Memory, 0xFF1A5F8A),
-    DiscoverTile("tvabierta", "TV abierta", Icons.Outlined.LiveTv, 0xFF8A3A1A),
-    DiscoverTile("live", "En vivo", Icons.Outlined.Sensors, 0xFF3A3F4A),
-)
+/** País de las tendencias, para el título del Top 10 (Vidtube siempre pide las de Perú). */
+fun trendCountryName(): String = "Perú"
 
 /** Fila de avatares de tus canales (abre el canal). */
 @Composable
@@ -162,22 +145,26 @@ fun RankedShelf(videos: List<VideoItem>, onVideo: (VideoItem) -> Unit, onChannel
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         itemsIndexed(videos, key = { _, v -> v.url }) { i, v ->
-            // El número va al lado de la miniatura (centrado con ella) y el título debajo, sin taparse
-            Column(Modifier.width(232.dp).clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Reproducir ${v.title}") { onVideo(v) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            // El número va a la izquierda, centrado con la miniatura y con su ancho propio
+            // (el 10 entra entero); el título queda debajo de la miniatura, sin taparse
+            Row(
+                Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Reproducir ${v.title}") { onVideo(v) },
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.height(99.dp).padding(end = 6.dp), contentAlignment = Alignment.Center) {
                     Text(
                         "${i + 1}",
                         style = TextStyle(
-                            fontSize = 72.sp, lineHeight = 72.sp, fontWeight = FontWeight.Black,
-                            color = VColors.Muted, drawStyle = Stroke(width = 5f),
+                            fontSize = 64.sp, lineHeight = 64.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = (-2).sp, color = VColors.Muted,
+                            drawStyle = Stroke(width = 4f, join = StrokeJoin.Round, cap = StrokeCap.Round),
                         ),
-                        textAlign = TextAlign.End,
                         maxLines = 1,
-                        modifier = Modifier.width(56.dp),
+                        softWrap = false,
                     )
-                    Thumbnail(v, Modifier.width(176.dp).aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
                 }
-                Column(Modifier.padding(start = 56.dp)) {
+                Column(Modifier.width(176.dp)) {
+                    Thumbnail(v, Modifier.fillMaxWidth().height(99.dp), rounded = 12.dp, smallBadge = true)
                     Text(
                         v.title, color = VColors.Text, style = VType.Headline.copy(fontSize = 13.sp, lineHeight = 17.sp),
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = VSpace.xs),

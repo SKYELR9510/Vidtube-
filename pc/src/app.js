@@ -460,14 +460,6 @@ async function loadHome(cat) {
 }
 
 // ---------- Inicio completo: piezas de las secciones nuevas ----------
-/** País de las tendencias (el del idioma del sistema; Perú si no se sabe). */
-function trendCountry() {
-  try {
-    const code = (navigator.language || '').split('-')[1];
-    const name = code && new Intl.DisplayNames(['es'], { type: 'region' }).of(code.toUpperCase());
-    return name || 'Perú';
-  } catch { return 'Perú'; }
-}
 /** Top 10: número grande con borde junto a cada tarjeta. */
 function rankShelf(videos) {
   const wrap = shelf([], { cls: 'shelf-rank' });
@@ -502,23 +494,6 @@ async function homeTvRow() {
   });
   return row;
 }
-const HOME_CATS = [
-  ['peliculas', 'Películas', 'movie', '#7a1020'], ['series', 'Series', 'tv', '#3b2a8a'], ['musica', 'Música', 'music', '#8a1f6e'],
-  ['deportes', 'Deportes', 'sports', '#16704a'], ['noticias', 'Noticias', 'news', '#5a4a1a'], ['infantil', 'Infantil', 'kids', '#a8611a'],
-  ['videojuegos', 'Videojuegos', 'game', '#2e5a8a'], ['conciertos', 'Conciertos', 'mic', '#6e2a5b'], ['podcasts', 'Podcasts', 'mic', '#2a6e6a'],
-  ['tecnologia', 'Tecnología', 'tech', '#1a5f8a'], ['tvabierta', 'TV abierta', 'tv', '#8a3a1a'], ['envivo', 'En vivo', 'live', '#3a3f4a'],
-];
-function homeCategories() {
-  const box = el(`<div class="home-cats"><div class="section"><div class="sec-t"><h2>Explorar categorías</h2></div></div><div class="discover"></div></div>`);
-  const g = box.querySelector('.discover');
-  HOME_CATS.forEach(([q, label, ic, c]) => {
-    const t = el(`<button class="disc" style="--c:${c}"><span class="disc-ic">${icon(ic, 64)}</span><b>${esc(label)}</b><small>Explorar ${icon('chevron', 16)}</small></button>`);
-    t.onclick = () => (q === 'tvabierta' ? go('tvabierta') : go('home', { cat: q }, false));
-    g.appendChild(t);
-  });
-  return box;
-}
-
 // ---------- Nuevo Inicio («Todo») ----------
 /**
  * «Todo» del Inicio, como en Android: Seguir viendo, «Para ti» como carrusel infinito según lo que
@@ -596,7 +571,7 @@ function homeTodo(body) {
     });
   }
   // Top 10 de hoy (estilo ranking)
-  block('top10', `Top 10 en ${trendCountry()} hoy`, 'Lo que más se está viendo', null, (box, holder) => trendSplit().then(({ top10 }) => {
+  block('top10', 'Top 10 en Perú hoy', 'Lo que más se está viendo', null, (box, holder) => trendSplit().then(({ top10 }) => {
     if (!top10.length) return false;
     holder.replaceWith(rankShelf(top10));
     return true;
@@ -635,8 +610,6 @@ function homeTodo(body) {
     body.appendChild(section('Lo guardaste para después', () => go('list', { kind: 'later', title: 'Mi lista (Ver más tarde)' }), 'Tu lista de Ver más tarde'));
     body.appendChild(shelf(later));
   }
-  // Explorar categorías
-  body.appendChild(homeCategories());
   // Tendencias se adelanta un poco después de «Para ti» (es lo primero que verás al bajar)
   const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
   offs.push(() => clearTimeout(pre));

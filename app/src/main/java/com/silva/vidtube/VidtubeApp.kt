@@ -22,7 +22,9 @@ class VidtubeApp : Application() {
         instance = this
 
         val locale = Locale.getDefault()
-        val country = locale.country.ifBlank { "PE" }
+        // Tendencias, Top 10 y búsquedas siempre de Perú (como la PC y el TV), aunque el
+        // celular esté configurado en otro país (por ejemplo «Español (Estados Unidos)»)
+        val country = "PE"
         NewPipe.init(
             DownloaderImpl.init(),
             Localization(locale.language.ifBlank { "es" }, country),

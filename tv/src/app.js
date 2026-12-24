@@ -244,12 +244,10 @@ function catChips() {
   box.appendChild(more);
   return r;
 }
-function discover(all) {
+function discover() {
   const tiles = [['Películas', 'peliculas', 'movie', '#7a1020'], ['Series', 'series', 'tv', '#3b2a8a'], ['Música', 'musica', 'music', '#8a1f6e'],
     ['Deportes', 'deportes', 'sports', '#16704a'], ['Infantil', 'infantil', 'kids', '#a8611a'], ['Tecnología', 'tecnologia', 'tech', '#1a5f8a']];
-  if (all) tiles.push(['Noticias', 'noticias', 'news', '#5a4a1a'], ['Videojuegos', 'videojuegos', 'game', '#2e5a8a'], ['Conciertos', 'conciertos', 'mic', '#6e2a5b'],
-    ['Podcasts', 'podcasts', 'mic', '#2a6e6a'], ['En vivo', 'envivo', 'live', '#3a3f4a']);
-  const r = el(`<section class="row"><h2>${all ? 'Explorar categorías' : 'Descubre'}<small>Explora por categoría</small></h2><div class="row-scroll"></div></section>`);
+  const r = el('<section class="row"><h2>Descubre<small>Explora por categoría</small></h2><div class="row-scroll"></div></section>');
   tiles.forEach(([l, q, ic, c]) => {
     const t = el(`<button class="f disc" style="background:linear-gradient(150deg,${c},#101114 85%)"><span class="disc-ic">${icon(ic, 90)}</span><b>${esc(l)}</b><small>Explorar ›</small></button>`);
     t.onclick = () => go('cat', { id: q });
@@ -335,11 +333,11 @@ function homeTodo() {
       .then((lists) => { const l = interleave(lists).filter((v) => !v.short && !v.live).slice(0, 15); return l.length ? row('Lo nuevo de tus canales', l, 'Videos recientes') : null; }));
   }
   // Top 10 de hoy (estilo ranking)
-  lazyRow('Top 10 de hoy', 'Lo que más se está viendo', () => trendSplit().then((t) => {
+  lazyRow('Top 10 en Perú hoy', 'Lo que más se está viendo', () => trendSplit().then((t) => {
     if (!t.top10.length) return null;
-    const r = row('Top 10 de hoy', t.top10, 'Lo que más se está viendo');
+    const r = row('Top 10 en Perú hoy', t.top10, 'Lo que más se está viendo');
     r.classList.add('rank-row');
-    [].slice.call(r.querySelectorAll('.card')).forEach((c, i) => c.insertAdjacentHTML('afterbegin', `<span class="rank-n">${i + 1}</span>`));
+    [].slice.call(r.querySelectorAll('.card')).forEach((c, i) => { if (i >= 9) c.classList.add('rank-2'); c.insertAdjacentHTML('afterbegin', `<span class="rank-n">${i + 1}</span>`); });
     return r;
   }));
   mainSec('trend', 'Tendencias', 'Lo que está sonando ahora', () => trendSplit().then((t) => t.rest));
@@ -358,8 +356,6 @@ function homeTodo() {
   // Lo guardaste para después (Mi lista)
   const later = store.later.filter((v) => !v.short && visible(v) && !(v.seconds && position(v.id) >= v.seconds * 0.95)).slice(0, 15);
   if (later.length) view.appendChild(row('Lo guardaste para después', later, 'Tu lista de Ver más tarde'));
-  // Explorar categorías
-  view.appendChild(discover(true));
   const pre = setTimeout(() => { loadTrending().catch(() => {}); }, 1200);
   offs.push(() => clearTimeout(pre));
   return () => offs.forEach((f) => f());

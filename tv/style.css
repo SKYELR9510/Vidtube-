@@ -232,3 +232,5 @@ img { display: block; }
 .rank-row .card { position: relative; width: 500px; padding-left: 100px; box-sizing: border-box; }
 .rank-n { position: absolute; left: -4px; top: 96px; font-size: 170px; line-height: .8; font-weight: 900; color: transparent; -webkit-text-stroke: 4px #8b9099; letter-spacing: -.04em; }
 .rank-row .card.focus .rank-n { -webkit-text-stroke-color: #fff; }
+.rank-row .card.rank-2 { width: 560px; padding-left: 160px; }
+.rank-row .card.rank-2 .rank-n { letter-spacing: -.08em; }

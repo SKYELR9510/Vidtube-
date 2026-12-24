@@ -620,4 +620,3 @@ button.set-row:hover { background: rgba(255, 255, 255, .03); }
 .home-tvc-n { font-weight: 700; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-tvc small { color: var(--muted); font-size: 12px; }
 .home-tvc:hover .home-tvc-img, .home-tvc:focus-visible .home-tvc-img { outline: 2px solid var(--red); outline-offset: 2px; }
-.home-cats { margin-top: 8px; padding-bottom: 24px; }

@@ -203,8 +203,6 @@ fun HomeTodo(
             }
             item("later_v") { VideoShelf(laterShown, onVideo, onChannel) }
         }
-        item("cats_t") { SectionTitle("Explorar categorías") }
-        item("cats") { DiscoverGrid(homeCategoryTiles) { vm.selected = it.id } }
         item("end") { Spacer(Modifier.height(VSpace.lg)) }
     }
 }
