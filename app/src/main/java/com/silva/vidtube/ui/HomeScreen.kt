@@ -195,6 +195,7 @@ class HomeViewModel : ViewModel() {
     /** Novedades de tus canales y En vivo ahora (Inicio completo). */
     val subsVideos = Paged(viewModelScope, cacheKey = "home:sec:canales") { loadSubsRow() }
     val liveVideos = Paged(viewModelScope) { loadLiveRow() }
+    val movieVideos = Paged(viewModelScope, cacheKey = "home:sec:peliculas") { loadMoviesRow() }
     private val shortsRows = ShortsKind.entries.associateWith { k ->
         Paged(viewModelScope, cacheKey = "home:shorts:" + k.name.lowercase()) { loadShortsRow(k) }
     }

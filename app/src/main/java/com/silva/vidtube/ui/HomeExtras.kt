@@ -162,20 +162,22 @@ fun RankedShelf(videos: List<VideoItem>, onVideo: (VideoItem) -> Unit, onChannel
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         itemsIndexed(videos, key = { _, v -> v.url }) { i, v ->
-            Row(
-                Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Reproducir ${v.title}") { onVideo(v) },
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    "${i + 1}",
-                    style = TextStyle(
-                        fontSize = 76.sp, lineHeight = 76.sp, fontWeight = FontWeight.Black,
-                        color = VColors.Muted, drawStyle = Stroke(width = 5f),
-                    ),
-                    modifier = Modifier.offset(y = 10.dp),
-                )
-                Column(Modifier.width(176.dp).offset(x = (-8).dp)) {
-                    Thumbnail(v, Modifier.fillMaxWidth().aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
+            // El número va al lado de la miniatura (centrado con ella) y el título debajo, sin taparse
+            Column(Modifier.width(232.dp).clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = "Reproducir ${v.title}") { onVideo(v) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${i + 1}",
+                        style = TextStyle(
+                            fontSize = 72.sp, lineHeight = 72.sp, fontWeight = FontWeight.Black,
+                            color = VColors.Muted, drawStyle = Stroke(width = 5f),
+                        ),
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        modifier = Modifier.width(56.dp),
+                    )
+                    Thumbnail(v, Modifier.width(176.dp).aspectRatio(16f / 9f), rounded = 12.dp, smallBadge = true)
+                }
+                Column(Modifier.padding(start = 56.dp)) {
                     Text(
                         v.title, color = VColors.Text, style = VType.Headline.copy(fontSize = 13.sp, lineHeight = 17.sp),
                         maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = VSpace.xs),
@@ -188,6 +190,16 @@ fun RankedShelf(videos: List<VideoItem>, onVideo: (VideoItem) -> Unit, onChannel
             }
         }
     }
+}
+
+/** Películas y series completas de YouTube (sin tráileres): se usan si tu panel aún no tiene títulos. */
+suspend fun loadMoviesRow(): PagedResult = coroutineScope {
+    val m = async { runCatching { loadChip("c:peliculas").items }.getOrDefault(emptyList()) }
+    val s = async { runCatching { loadChip("c:series").items }.getOrDefault(emptyList()) }
+    val a = ArrayDeque(m.await()); val b = ArrayDeque(s.await())
+    val out = ArrayList<FeedEntry>()
+    while (a.isNotEmpty() || b.isNotEmpty()) { a.removeFirstOrNull()?.let { out += it }; b.removeFirstOrNull()?.let { out += it } }
+    PagedResult(out.distinctBy { it.key }, null)
 }
 
 /**

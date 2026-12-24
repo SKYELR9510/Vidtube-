@@ -128,6 +128,10 @@ fun HomeTodo(
         later.filter { HomePrefs.allowed(it, hidden, blocked) && (progressOf(it) ?: 0f) < 0.95f }.take(ROW)
     }
     val country = remember { trendCountryName() }
+    val movieItems = vm.movieVideos.items
+    val movies = remember(movieItems, hidden, blocked) {
+        videosOf(movieItems).filter { HomePrefs.allowed(it, hidden, blocked) }.take(ROW)
+    }
 
     LazyColumn(modifier.fillMaxSize()) {
         header()
@@ -171,6 +175,13 @@ fun HomeTodo(
                 SectionTitle("Películas y series", onMore = { vm.selected = "c:peliculas" }, subtitle = "Lo último que se agregó a Vidtube")
             }
             item("panel_v") { PanelTitlesRow(panelTitles.take(ROW), onMovie) }
+        } else {
+            // Si tu panel aún no tiene películas, se muestran las completas de YouTube
+            item("movies_t") {
+                LaunchedEffect(Unit) { vm.movieVideos.loadIfNeeded() }
+                if (movies.isNotEmpty()) SectionTitle("Películas y series", onMore = { vm.selected = "c:peliculas" }, subtitle = "Completas, para ver ahora")
+            }
+            item("movies_v") { if (movies.isNotEmpty()) VideoShelf(movies, onVideo, onChannel) }
         }
         homeSection(
             key = "pop", title = "Populares", subtitle = "Lo más visto del mes",
