@@ -157,9 +157,29 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Si cierran la app desde recientes y está en pausa, terminamos
-        if (PlayerHolder.playerOrNull?.isPlaying != true) stopSelf()
+        // Cerrar la app desde recientes («cerrar todo») la cierra del todo: se guarda por dónde
+        // ibas, se detiene el sonido y se quitan la notificación y la tarjeta de la pantalla de
+        // bloqueo. Antes, si estaba sonando, el servicio seguía vivo; HyperOS congela la app al
+        // limpiar recientes y la tarjeta quedaba pegada con ⏸ aunque ya no sonara nada.
+        // Apagar la pantalla o ir al inicio del celular sigue sin cortar la música.
+        runCatching { NowPlaying.close(applicationContext) }
+        clearSession()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        isForeground = false
+        stopSelf()
         super.onTaskRemoved(rootIntent)
+    }
+
+    /** Deja la sesión «detenida» y sin datos antes de soltarla, para que la pantalla de bloqueo la quite. */
+    private fun clearSession() {
+        connector?.setPlayer(null)
+        mediaSession?.run {
+            runCatching {
+                setPlaybackState(PlaybackStateCompat.Builder().setState(PlaybackStateCompat.STATE_STOPPED, 0, 0f).build())
+                setMetadata(null)
+            }
+            isActive = false
+        }
     }
 
     override fun onDestroy() {
@@ -169,12 +189,9 @@ class PlaybackService : Service() {
         scope.cancel()
         notificationManager?.setPlayer(null)
         notificationManager = null
-        connector?.setPlayer(null)
+        clearSession()
         connector = null
-        mediaSession?.run {
-            isActive = false
-            release()
-        }
+        mediaSession?.release()
         mediaSession = null
         imageExecutor.shutdownNow()
         super.onDestroy()
