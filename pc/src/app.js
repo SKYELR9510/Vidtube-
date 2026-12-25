@@ -4,6 +4,7 @@ import { icon } from './icons.js';
 import { createPlayer } from './player.js';
 import { tvRoutes } from './tvabierta.js';
 import * as Panel from './panel.js';
+import { seasonNow, looksLikeMusic } from './season.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
   isDisliked, toggleDislike, clearDislike, removeSearch,
@@ -570,6 +571,18 @@ function homeTodo(body) {
       return true;
     });
   }
+  /** Fila simple de videos (grupo 2): load() da la lista; vacía = no se muestra. */
+  const videoBlock = (key, title, sub, onMore, load) => block(key, title, sub, onMore, (box, holder) => load().then((list) => {
+    list = (list || []).filter((v) => !v.short && visible(v)).slice(0, 15);
+    if (!list.length) return false;
+    holder.replaceWith(shelf(list));
+    return true;
+  }));
+  const freshOrSearch = (q) => YT.withTimeout(YT.search(q, { uploadDate: 'month' }).then((p) => p.videos), 9000, [])
+    .then((l) => (l.length >= 8 ? l : YT.withTimeout(YT.search(q).then((p) => p.videos), 9000, l)));
+  // Fila de temporada (Navidad, Año Nuevo, Fiestas Patrias…)
+  const season = seasonNow();
+  if (season) videoBlock('season', season.title, season.sub, () => go('search', { q: season.q }), () => freshOrSearch(season.q));
   // Top 10 de hoy (estilo ranking)
   block('top10', 'Top 10 en Perú hoy', 'Lo que más se está viendo', null, (box, holder) => trendSplit().then(({ top10 }) => {
     if (!top10.length) return false;
@@ -600,10 +613,32 @@ function homeTodo(body) {
     holder.replaceWith(shelf(list));
     return true;
   });
+  // Música para ti: lo que escuchaste y lo más sonado en Perú
+  block('music', 'Música para ti', 'Lo que escuchas y lo más sonado', () => go('home', { cat: 'musica' }, false), async (box, holder) => {
+    const again = [];
+    const seen = new Set();
+    store.history.forEach((v) => { if (again.length < 15 && !seen.has(v.id) && looksLikeMusic(v, isMix) && visible(v)) { seen.add(v.id); again.push(v); } });
+    if (again.length) {
+      holder.before(el(`<div class="section sub-sec"><div class="sec-t"><h2>Escuchar de nuevo</h2></div></div>`));
+      holder.before(shelf(again));
+    }
+    const top = await YT.withTimeout(YT.category('musica').then((p) => p.videos), 10000, []);
+    const list = top.filter((v) => !v.short && visible(v)).slice(0, 15);
+    if (list.length) {
+      holder.before(el(`<div class="section sub-sec"><div class="sec-t"><h2>Lo más sonado en Perú</h2></div></div>`));
+      holder.replaceWith(shelf(list));
+    } else holder.remove();
+    return !!(again.length || list.length);
+  });
   mainSec('popular', 'Populares', 'Lo más visto del mes', () => Promise.all([trendSplit().catch(() => ({ top10: [], rest: [] })), loadPopular()])
     .then(([t, p]) => splitSections({ trend: [...t.top10, ...t.rest], popular: p.videos }, top()).popular));
+  // Porque te gusta…: tus 2 temas o canales más fuertes
+  interests(2).forEach((q, i) => videoBlock('like' + i, `Porque te gusta «${q.length > 28 ? q.slice(0, 27) + '…' : q}»`, 'Más de lo que buscas y ves', () => go('search', { q }), () => freshOrSearch(q)));
   mainSec('new', 'Nuevos lanzamientos', 'Lo que salió en los últimos días', () => Promise.all([trendSplit().catch(() => ({ top10: [], rest: [] })), loadPopular().catch(() => ({ videos: [] })), loadNew()])
     .then(([t, p, n]) => splitSections({ trend: [...t.top10, ...t.rest], popular: p.videos, new: n.videos }, top()).new));
+  // Noticias de hoy
+  videoBlock('news', 'Noticias de hoy', 'Lo último de los noticieros', () => go('home', { cat: 'noticias' }, false),
+    () => YT.withTimeout(YT.category('noticias').then((p) => p.videos), 10000, []));
   // Lo guardaste para después (Mi lista)
   const later = store.later.filter((x) => !x.short && visible(x) && (progressOf(x)?.pct || 0) < 95).slice(0, 15);
   if (later.length) {

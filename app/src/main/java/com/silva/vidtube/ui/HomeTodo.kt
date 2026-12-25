@@ -128,6 +128,17 @@ fun HomeTodo(
         later.filter { HomePrefs.allowed(it, hidden, blocked) && (progressOf(it) ?: 0f) < 0.95f }.take(ROW)
     }
     val country = remember { trendCountryName() }
+    // Grupo 2
+    val okAll = { v: VideoItem -> HomePrefs.allowed(v, hidden, blocked) }
+    val seasonList = remember(vm.seasonVideos.items, hidden, blocked) { videosOf(vm.seasonVideos.items).filter { okAll(it) && !it.isShort }.take(ROW) }
+    val history by Library.history.collectAsState()
+    val listenAgain = remember(history, hidden, blocked) {
+        history.filter { looksLikeMusic(it) && okAll(it) }.distinctBy { it.url }.take(ROW)
+    }
+    val musicTop = remember(vm.musicVideos.items, hidden, blocked, muted, cleared) { videosOf(vm.musicVideos.items).filter { ok(it) && !it.isShort }.take(ROW) }
+    val newsList = remember(vm.newsVideos.items, hidden, blocked) { videosOf(vm.newsVideos.items).filter { okAll(it) && !it.isShort }.take(ROW) }
+    // «Porque te gusta…»: tus 2 temas o canales más fuertes (búsquedas y lo que más ves)
+    val likes = remember { Library.interests(2) }
     val movieItems = vm.movieVideos.items
     val movies = remember(movieItems, hidden, blocked) {
         videosOf(movieItems).filter { HomePrefs.allowed(it, hidden, blocked) }.take(ROW)
@@ -149,6 +160,14 @@ fun HomeTodo(
                     !vm.subsVideos.loaded || vm.subsVideos.loading -> ShelfSkeleton()
                 }
             }
+        }
+        val season = vm.season
+        if (season != null) {
+            item("season_t") {
+                LaunchedEffect(Unit) { vm.seasonVideos.loadIfNeeded() }
+                if (seasonList.isNotEmpty()) SectionTitle(season.title, onMore = { onMore("q:" + season.query, season.title) }, subtitle = season.subtitle)
+            }
+            item("season_v") { if (seasonList.isNotEmpty()) VideoShelf(seasonList, onVideo, onChannel) }
         }
         item("top_t") {
             if (top10.isNotEmpty()) SectionTitle("Top 10 en $country hoy", subtitle = "Lo que más se está viendo")
@@ -183,6 +202,18 @@ fun HomeTodo(
             }
             item("movies_v") { if (movies.isNotEmpty()) VideoShelf(movies, onVideo, onChannel) }
         }
+        item("music_t") {
+            LaunchedEffect(Unit) { vm.musicVideos.loadIfNeeded() }
+            if (listenAgain.isNotEmpty() || musicTop.isNotEmpty()) {
+                SectionTitle("Música para ti", onMore = { onMore("trending_music", "Música") }, subtitle = "Lo que escuchas y lo más sonado")
+            }
+        }
+        if (listenAgain.isNotEmpty()) {
+            item("music_a_t") { SubRowTitle("Escuchar de nuevo") }
+            item("music_a") { VideoShelf(listenAgain, onVideo, onChannel) }
+        }
+        item("music_b_t") { if (musicTop.isNotEmpty()) SubRowTitle("Lo más sonado en $country") }
+        item("music_b") { if (musicTop.isNotEmpty()) VideoShelf(musicTop, onVideo, onChannel) }
         homeSection(
             key = "pop", title = "Populares", subtitle = "Lo más visto del mes",
             onMore = { onMore("sec:populares", "Populares") },
@@ -190,6 +221,19 @@ fun HomeTodo(
             shortsTitle = "Shorts populares", shorts = vm.shortsRow(ShortsKind.POPULAR),
             onVideo = onVideo, onChannel = onChannel, onShorts = onShorts,
         )
+        likes.forEachIndexed { i, like ->
+            val paged = vm.interestRow(like.query)
+            item("like_t_$i") {
+                LaunchedEffect(Unit) { paged.loadIfNeeded() }
+                val list = remember(paged.items, hidden, blocked) { videosOf(paged.items).filter { okAll(it) && !it.isShort }.take(ROW) }
+                if (list.isNotEmpty()) {
+                    Column {
+                        SectionTitle("Porque te gusta «${like.label}»", onMore = { onMore("q:" + like.query, like.label) }, subtitle = "Más de lo que buscas y ves")
+                        VideoShelf(list, onVideo, onChannel)
+                    }
+                }
+            }
+        }
         homeSection(
             key = "new", title = "Nuevos lanzamientos", subtitle = "Lo que salió en los últimos días",
             onMore = { onMore("sec:nuevos", "Nuevos lanzamientos") },
@@ -197,6 +241,11 @@ fun HomeTodo(
             shortsTitle = "Shorts nuevos", shorts = vm.shortsRow(ShortsKind.NEW),
             onVideo = onVideo, onChannel = onChannel, onShorts = onShorts,
         )
+        item("news_t") {
+            LaunchedEffect(Unit) { vm.newsVideos.loadIfNeeded() }
+            if (newsList.isNotEmpty()) SectionTitle("Noticias de hoy", onMore = { onMore("c:noticias", "Noticias") }, subtitle = "Lo último de los noticieros")
+        }
+        item("news_v") { if (newsList.isNotEmpty()) VideoShelf(newsList, onVideo, onChannel) }
         if (laterShown.isNotEmpty()) {
             item("later_t") {
                 SectionTitle("Lo guardaste para después", onMore = { onMore("sec:guardados", "Ver más tarde") }, subtitle = "Tu lista de Ver más tarde")
@@ -205,6 +254,15 @@ fun HomeTodo(
         }
         item("end") { Spacer(Modifier.height(VSpace.lg)) }
     }
+}
+
+/** Título chico de una fila dentro de una sección (Música para ti). */
+@Composable
+private fun SubRowTitle(text: String) {
+    Text(
+        text, color = VColors.Secondary, style = VType.Headline,
+        modifier = Modifier.padding(start = VSpace.md, top = VSpace.xs, bottom = VSpace.sm),
+    )
 }
 
 private const val ROW = 15

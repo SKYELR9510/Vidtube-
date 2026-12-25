@@ -10,7 +10,7 @@
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
     "dist": "node build.mjs && electron-builder --win nsis --publish never",
-    "test": "node --test test/homemix.test.mjs test/audiocheck.test.mjs"
+    "test": "node --test test/homemix.test.mjs test/audiocheck.test.mjs test/season.test.mjs"
   },
   "dependencies": {},
   "devDependencies": {

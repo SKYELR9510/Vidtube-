@@ -196,6 +196,17 @@ class HomeViewModel : ViewModel() {
     val subsVideos = Paged(viewModelScope, cacheKey = "home:sec:canales") { loadSubsRow() }
     val liveVideos = Paged(viewModelScope) { loadLiveRow() }
     val movieVideos = Paged(viewModelScope, cacheKey = "home:sec:peliculas") { loadMoviesRow() }
+    /** Grupo 2: Música para ti, Noticias de hoy, fila de temporada y «Porque te gusta…». */
+    val musicVideos = Paged(viewModelScope, cacheKey = "home:sec:musica") { loadMusicRow() }
+    val newsVideos = Paged(viewModelScope, cacheKey = "home:sec:noticias") { loadNewsRow() }
+    val season: Season? = seasonNow()
+    val seasonVideos = Paged(viewModelScope, cacheKey = season?.let { "home:sec:temporada:" + it.query }) {
+        season?.let { freshOrSearch(it.query, maxAgeDays = 60) } ?: com.silva.vidtube.data.PagedResult(emptyList(), null)
+    }
+    private val interestRows = HashMap<String, Paged>()
+    fun interestRow(query: String): Paged = interestRows.getOrPut(query) {
+        Paged(viewModelScope, cacheKey = "home:sec:gusta:" + query.lowercase()) { freshOrSearch(query, maxAgeDays = 60) }
+    }
     private val shortsRows = ShortsKind.entries.associateWith { k ->
         Paged(viewModelScope, cacheKey = "home:shorts:" + k.name.lowercase()) { loadShortsRow(k) }
     }
@@ -207,7 +218,7 @@ class HomeViewModel : ViewModel() {
         todoRefreshing = true
         com.silva.vidtube.data.Repository.clearSubscriptionCache()
         forYou.refresh()
-        (listOf(trendVideos, popularVideos, newVideos, subsVideos, liveVideos) + shortsRows.values).forEach { if (it.loaded) it.refresh() }
+        (listOf(trendVideos, popularVideos, newVideos, subsVideos, liveVideos, movieVideos, musicVideos, newsVideos, seasonVideos) + interestRows.values + shortsRows.values).forEach { if (it.loaded) it.refresh() }
     }
 
     /** Un feed propio cambió o se borró: se vuelve a cargar desde cero. */

@@ -275,3 +275,46 @@ fun PanelTitlesRow(titles: List<PanelTitle>, onMovie: (Long, Boolean) -> Unit) {
         }
     }
 }
+
+// ---------- Grupo 2 del Inicio completo (25 dic 2026): Música para ti, Porque te gusta…,
+// Noticias de hoy y la fila de temporada ----------
+
+/** Fila especial según la fecha en Lima (Navidad, Año Nuevo, Fiestas Patrias…). */
+data class Season(val title: String, val subtitle: String, val query: String)
+
+fun seasonFor(month: Int, day: Int): Season? = when {
+    month == 12 && day <= 25 -> Season("Especial de Navidad", "Villancicos, películas y más para estas fiestas", "especial de navidad")
+    (month == 12 && day >= 26) || (month == 1 && day <= 6) ->
+        Season("Especial de Año Nuevo", "Música y fiesta para recibir el año", "mix año nuevo fiesta")
+    month == 2 && day in 7..14 -> Season("Especial de San Valentín", "Canciones de amor para este día", "canciones de amor san valentín")
+    month == 5 && day <= 14 -> Season("Especial del Día de la Madre", "Canciones y homenajes para mamá", "canciones para el día de la madre")
+    month == 7 && day in 15..29 -> Season("Especial de Fiestas Patrias", "Música criolla y lo mejor del Perú", "fiestas patrias perú música criolla")
+    month == 10 && day in 20..31 -> Season("Especial de Halloween", "Terror y misterio para estos días", "halloween terror")
+    else -> null
+}
+
+fun seasonNow(): Season? {
+    val d = java.time.LocalDate.now(java.time.ZoneId.of("America/Lima"))
+    return seasonFor(d.monthValue, d.dayOfMonth)
+}
+
+/** Lo reciente del tema (y si hay poco, la búsqueda normal). */
+suspend fun freshOrSearch(query: String, maxAgeDays: Long): PagedResult {
+    val fresh = runCatching { Repository.freshSearch(query, maxAgeDays = maxAgeDays) }.getOrNull()
+    return if (fresh == null || fresh.items.size < 8) Repository.search(query) else fresh
+}
+
+/** Lo más sonado en Perú (tendencias de música). */
+suspend fun loadMusicRow(): PagedResult = Repository.kiosk("trending_music")
+
+/** Noticias de hoy (la categoría Noticias: de los últimos días). */
+suspend fun loadNewsRow(): PagedResult = loadChip("c:noticias")
+
+private val MUSIC_WORDS = Regex(
+    "(?i)official (music )?video|video oficial|videoclip|lyric|letra|audio oficial|official audio|\\bmix\\b|" +
+        "remix|vevo|- topic|cumbia|salsa|reggaet|bachata|balada|rock|huayno|criolla|karaoke|ac[uú]stic",
+)
+
+/** ¿Parece música? (para «Escuchar de nuevo»). */
+fun looksLikeMusic(v: VideoItem): Boolean =
+    !v.isShort && !v.isLive && (isMix(v) || MUSIC_WORDS.containsMatchIn(v.title) || MUSIC_WORDS.containsMatchIn(v.channelName))
