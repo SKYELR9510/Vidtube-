@@ -109,6 +109,8 @@ object PreviewPlayer {
 
     /** Lista de los próximos videos a preparar (el del centro y los siguientes). */
     fun prefetch(context: Context, urls: List<String>) {
+        // Celular caliente o ahorrando batería: no se preparan videos de antemano
+        if (com.silva.vidtube.data.DeviceLoad.busy()) return
         if (urls == upcoming) return
         upcoming = urls
         ensureWorker(context)
@@ -121,7 +123,7 @@ object PreviewPlayer {
         wanted = url
         job?.cancel()
         stopPlayback()
-        if (url == null || !allowed(context)) return
+        if (url == null || !allowed(context) || com.silva.vidtube.data.DeviceLoad.busy()) return
         ensureWorker(context)
         // Ya preparado: empieza al instante. Si no, el trabajador lo prepara primero y lo inicia.
         if (Repository.cachedStream(url) != null) play(context, url) else wake.trySend(Unit)

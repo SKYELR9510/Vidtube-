@@ -171,7 +171,9 @@ fun PlayerControls(
             buffering = player.playbackState == Player.STATE_BUFFERING
             // Se ocultan solos a los 3,5 s mientras reproduce
             if (visible && playing && System.currentTimeMillis() - touchedAt > 3500) visible = false
-            delay(200)
+            // Con los controles ocultos basta revisar 1 vez por segundo (redibujar 5 veces por
+            // segundo una barra que no se ve solo gasta batería y calienta)
+            delay(if (visible) 200 else 1_000)
         }
     }
     LaunchedEffect(seekFlash) { if (seekFlash != null) { delay(650); seekFlash = null } }

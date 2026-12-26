@@ -487,10 +487,14 @@ object PlayerHolder {
             it.format == MediaFormat.MPEG_4 && (it.codec?.startsWith("avc") ?: true)
         }
         val pool = avc.ifEmpty { usable.filter { it.format == MediaFormat.WEBM }.ifEmpty { usable } }
-        val underLimit = pool.filter { it.height <= quality }
+        // Celular caliente: como mucho 720p y 30 cuadros por segundo (decodificar 1080p a 60
+        // cuadros calienta mucho más y en la pantalla de un celular casi no se nota)
+        val hot = com.silva.vidtube.data.DeviceLoad.hot()
+        val limit = if (hot) minOf(quality, 720) else quality
+        val underLimit = pool.filter { it.height <= limit }
         val best = if (underLimit.isNotEmpty()) underLimit.maxOf { it.height } else pool.minOf { it.height }
         return pool.filter { it.height == best }
-            .maxByOrNull { it.fps * 10_000 + it.bitrate / 1000 }
+            .maxByOrNull { (if (hot) -it.fps else it.fps) * 10_000 + it.bitrate / 1000 }
     }
 
     private fun pickAudio(streams: List<AudioStream>): AudioStream? {
