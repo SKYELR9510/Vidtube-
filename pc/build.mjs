@@ -27,6 +27,21 @@ await build({
   logLevel: 'info',
 });
 import { copyFileSync, mkdirSync } from 'fs';
+// Búsqueda por voz (ventana oculta): Whisper con transformers.js y su motor de cálculo incluido
+await build({
+  entryPoints: ['src/voice-page.js'],
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: ['chrome120'],
+  outfile: 'dist/voz/voice.js',
+  minify: true,
+  logLevel: 'info',
+});
+mkdirSync('dist/voz/ort', { recursive: true });
+for (const f of ['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm']) {
+  copyFileSync(`node_modules/onnxruntime-web/dist/${f}`, `dist/voz/ort/${f}`);
+}
 await build({ entryPoints: ['src/netbridge.js'], bundle: false, format: 'iife', target: ['chrome120'], outfile: 'dist/netbridge.js', minify: true, logLevel: 'info' });
 mkdirSync('dist', { recursive: true });
 copyFileSync('src/style.css', 'dist/style.css');

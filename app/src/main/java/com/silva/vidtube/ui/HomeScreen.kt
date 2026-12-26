@@ -429,7 +429,8 @@ fun HomeScreen(
             enter = expandVertically(chromeAnim, expandFrom = Alignment.Bottom),
             exit = shrinkVertically(chromeAnim, shrinkTowards = Alignment.Bottom),
         ) {
-            HomeSearchBar { SearchLaunch.focusNext = true; onFind() }
+            val listen = rememberVoiceSearch { q -> SearchLaunch.voiceQuery = q; onFind() }
+            HomeSearchBar(onVoice = listen) { SearchLaunch.focusNext = true; onFind() }
         }
     }
 
@@ -573,7 +574,7 @@ private fun FeedDialog(
 
 /** Barra «Buscar» del Inicio: se ve igual que el buscador y abre la búsqueda. */
 @Composable
-fun HomeSearchBar(onClick: () -> Unit) {
+fun HomeSearchBar(onVoice: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
@@ -586,10 +587,11 @@ fun HomeSearchBar(onClick: () -> Unit) {
             .padding(start = 16.dp, end = 4.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Search, null, tint = VColors.Secondary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
-            Text("Buscar videos, canales, música…", color = VColors.Secondary, fontSize = 15.sp)
+            Text("Buscar videos, canales, música…", color = VColors.Secondary, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            if (onVoice != null) VoiceSearchButton(onClick = onVoice)
         }
     }
 }

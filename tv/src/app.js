@@ -25,7 +25,7 @@ function toast(msg) {
 }
 
 // ---------- Teclas del control remoto ----------
-const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 10009, ESC: 27, BACKSPACE: 8, PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, REW: 412, FF: 417, STOP: 413, PREV: 10232, NEXT: 10233 };
+const KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, IME_DONE: 65376, BACK: 10009, ESC: 27, BACKSPACE: 8, PLAYPAUSE: 10252, PLAY: 415, PAUSE: 19, REW: 412, FF: 417, STOP: 413, PREV: 10232, NEXT: 10233 };
 try {
   window.tizen && tizen.tvinputdevice.registerKeyBatch(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaRewind', 'MediaFastForward', 'MediaStop', 'MediaTrackPrevious', 'MediaTrackNext']);
 } catch (e) {}
@@ -472,13 +472,36 @@ const routes = {
     view.innerHTML = `
       <div class="search-top">
         <div class="search-box">${icon('search', 36)}<input class="f" type="text" placeholder="Buscar en Vidtube" value="${esc(q || '')}"></div>
+        <button class="f voice-btn">${icon('mic', 34)}<span>Buscar por voz</span></button>
       </div>
+      <div class="voice-hint hidden">${icon('mic', 44)}<div><b>Di lo que quieres ver</b><span>Mantén presionado el botón del micrófono del control y habla. Si tu control no tiene micrófono, usa el micrófono del teclado en pantalla.</span></div></div>
       <div class="search-body"></div>`;
     const input = view.querySelector('input');
     const body = view.querySelector('.search-body');
+    const hint = view.querySelector('.voice-hint');
+    const submit = () => { const v = input.value.trim(); if (!v) return; clearTimeout(voiceTimer); input.blur(); go('search', { q: v }, true); };
     input.addEventListener('keydown', (e) => {
-      if (e.keyCode === KEY.ENTER && input.value.trim()) { e.stopPropagation(); input.blur(); go('search', { q: input.value.trim() }, true); }
+      // OK del control o «Listo» del teclado de Samsung
+      if ((e.keyCode === KEY.ENTER || e.keyCode === KEY.IME_DONE) && input.value.trim()) { e.stopPropagation(); submit(); }
     });
+    // Búsqueda por voz: el TV escribe lo dicho en la caja (teclado de Samsung con micrófono).
+    // Mientras está activa, cuando el texto llega y se queda quieto un momento, se busca solo.
+    let voice = false, voiceTimer = 0;
+    const stopVoice = () => { voice = false; clearTimeout(voiceTimer); hint.classList.add('hidden'); };
+    input.addEventListener('input', () => {
+      if (!voice) return;
+      clearTimeout(voiceTimer);
+      if (input.value.trim()) voiceTimer = setTimeout(submit, 1500);
+    });
+    input.addEventListener('blur', () => { if (voice && !input.value.trim()) setTimeout(() => { if (document.activeElement !== input) stopVoice(); }, 300); });
+    view.querySelector('.voice-btn').onclick = () => {
+      voice = true;
+      input.value = '';
+      hint.classList.remove('hidden');
+      setFocus(input);
+      // Algunos TV solo muestran el teclado al volver a enfocar la caja
+      setTimeout(() => { if (document.activeElement !== input) input.focus(); }, 150);
+    };
     if (q) {
       addSearch(q);
       // Filtros para el control remoto: cada chip pasa a la siguiente opción con OK
@@ -964,8 +987,12 @@ document.addEventListener('keydown', (e) => {
     }
     wp.show();
   }
-  if (k === KEY.LEFT) { e.preventDefault(); if (!(document.activeElement && document.activeElement.tagName === 'INPUT')) move('left'); }
-  else if (k === KEY.RIGHT) { e.preventDefault(); if (!(document.activeElement && document.activeElement.tagName === 'INPUT')) move('right'); }
+  // En la caja de búsqueda ← → mueven el cursor; al llegar al borde salen de la caja (→ lleva a «Buscar por voz»)
+  const inp = document.activeElement && document.activeElement.tagName === 'INPUT' ? document.activeElement : null;
+  const atStart = inp && (inp.selectionStart || 0) === 0 && (inp.selectionEnd || 0) === 0;
+  const atEnd = inp && (inp.selectionStart == null || inp.selectionStart >= inp.value.length);
+  if (k === KEY.LEFT) { if (!inp || atStart) { e.preventDefault(); move('left'); } }
+  else if (k === KEY.RIGHT) { if (!inp || atEnd) { e.preventDefault(); move('right'); } }
   else if (k === KEY.UP) { e.preventDefault(); move('up'); }
   else if (k === KEY.DOWN) { e.preventDefault(); move('down'); }
   else if (k === KEY.ENTER) {

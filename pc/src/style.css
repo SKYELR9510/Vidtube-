@@ -620,3 +620,24 @@ button.set-row:hover { background: rgba(255, 255, 255, .03); }
 .home-tvc-n { font-weight: 700; font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-tvc small { color: var(--muted); font-size: 12px; }
 .home-tvc:hover .home-tvc-img, .home-tvc:focus-visible .home-tvc-img { outline: 2px solid var(--red); outline-offset: 2px; }
+
+/* ---------- Búsqueda por voz ---------- */
+.searchbar .s-mic { width: 38px; height: 38px; margin-right: 6px; border-radius: 50%; display: grid; place-items: center; color: var(--text); flex: none; }
+.searchbar .s-mic:hover { background: rgba(140, 146, 158, .18); }
+.voz { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: rgba(0, 0, 0, .55); backdrop-filter: blur(4px); }
+.voz.hidden { display: none; }
+.voz-card { position: relative; width: min(440px, 90vw); padding: 40px 32px 32px; border-radius: 24px; background: var(--surface); display: flex; flex-direction: column; align-items: center; text-align: center; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }
+.voz-x { position: absolute; top: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--muted2); }
+.voz-x:hover { background: rgba(140, 146, 158, .18); color: var(--text); }
+.voz-ring { position: relative; width: 120px; height: 120px; margin-bottom: 22px; display: grid; place-items: center; cursor: default; }
+.voz-pulse { position: absolute; inset: 0; border-radius: 50%; background: rgba(255, 64, 91, .18); transform: scale(calc(.78 + var(--lvl, 0) * .5)); transition: transform .12s; }
+.voz-mic { position: relative; width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; background: var(--raise); color: var(--text); }
+.voz.live .voz-mic { background: var(--grad); color: #fff; }
+.voz.live .voz-ring { cursor: pointer; }
+.voz.err .voz-mic { background: var(--raise); color: var(--muted2); }
+.voz-t { font-size: 22px; margin-bottom: 8px; }
+.voz-s { font-size: 14px; line-height: 1.45; color: var(--muted2); max-width: 340px; }
+.voz-bar { width: 100%; height: 6px; margin-top: 20px; border-radius: 3px; background: rgba(140, 146, 158, .25); overflow: hidden; }
+.voz-bar.hidden, .voz-again.hidden { display: none; }
+.voz-bar i { display: block; height: 100%; background: var(--grad); transition: width .3s; }
+.voz-again { margin-top: 22px; height: 40px; padding: 0 20px; border-radius: 20px; background: var(--grad); color: #fff; font-weight: 700; display: flex; align-items: center; gap: 8px; }

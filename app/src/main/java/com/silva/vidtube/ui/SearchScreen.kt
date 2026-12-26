@@ -81,6 +81,8 @@ import kotlinx.coroutines.launch
 /** El botón de buscar del Inicio pide abrir la búsqueda con el teclado listo. */
 object SearchLaunch {
     @Volatile var focusNext = false
+    /** Lo dicho con el micrófono del Inicio: la búsqueda se abre ya buscándolo. */
+    @Volatile var voiceQuery: String? = null
 }
 
 class SearchViewModel : ViewModel() {
@@ -170,11 +172,21 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     // Al abrir desde el buscador del Inicio, el teclado queda listo para escribir
     LaunchedEffect(Unit) {
+        SearchLaunch.voiceQuery?.let { q ->
+            SearchLaunch.voiceQuery = null
+            SearchLaunch.focusNext = false
+            vm.submit(q)
+        }
         if (SearchLaunch.focusNext) {
             SearchLaunch.focusNext = false
             kotlinx.coroutines.delay(150)
             runCatching { focus.requestFocus() }
         }
+    }
+
+    val listen = rememberVoiceSearch { q ->
+        keyboard?.hide()
+        vm.submit(q)
     }
 
     Column(Modifier.fillMaxSize().background(VColors.Background)) {
@@ -364,6 +376,7 @@ fun SearchScreen(
                             Icon(Icons.Filled.Close, "Borrar", tint = VColors.Text, modifier = Modifier.size(20.dp))
                         }
                     }
+                    VoiceSearchButton(onClick = listen)
                 }
             }
         }

@@ -9,6 +9,9 @@ contextBridge.exposeInMainWorld('vtNative', {
   allowIptv: (hosts) => ipcRenderer.send('iptv-allow', hosts),
   // Pantalla encendida mientras se ve un video (Windows no la apaga ni suspende el equipo)
   keepAwake: (on) => ipcRenderer.send('keep-awake', !!on),
+  // Búsqueda por voz: 'start' escucha, 'stop' termina antes, 'cancel' descarta
+  voice: (cmd) => ipcRenderer.send('voz', cmd),
+  onVoice: (fn) => { const h = (_e, ev) => fn(ev); ipcRenderer.on('voz-event', h); return () => ipcRenderer.removeListener('voz-event', h); },
   net: {
     fetch: (id, url, method, headers, body) => ipcRenderer.invoke('net-fetch', { id, url, method, headers, body }),
     abort: (id) => ipcRenderer.send('net-abort', id),

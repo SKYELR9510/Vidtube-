@@ -52,12 +52,21 @@ jobs:
         run: zip -qr "../Vidtube-TV-${{ steps.v.outputs.tvver }}-prueba.wgt" .
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
       - name: Capturas del TV
-        run: SHOTS=$PWD/tv/shots timeout 200 xvfb-run -a -s "-screen 0 1920x1080x24" pc/node_modules/.bin/electron tv/shot.cjs --no-sandbox || true
+        run: SHOTS=$PWD/tv/shots timeout 260 xvfb-run -a -s "-screen 0 1920x1080x24" pc/node_modules/.bin/electron tv/shot.cjs --no-sandbox || true
       - name: Capturas de la PC (y revisión de audio de un mix real)
         working-directory: pc
         run: VIDTUBE_SHOTS=$PWD/shots timeout 560 xvfb-run -a -s "-screen 0 1440x900x24" npx electron . --no-sandbox || true
       - name: Resultado de la revisión de audio
         run: cat pc/shots/audio-check.txt || echo "sin resultado"
+      - name: Prueba de la búsqueda por voz (micrófono falso que dice «canciones de navidad»)
+        working-directory: pc
+        run: |
+          sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          espeak-ng -v es-419 -s 135 -w /tmp/frase.wav "canciones de navidad"
+          ffmpeg -loglevel error -y -i /tmp/frase.wav -af "adelay=1200,apad=pad_dur=4" -ar 48000 -ac 1 -c:a pcm_s16le /tmp/voz.wav
+          VIDTUBE_FAKE_MIC=/tmp/voz.wav VIDTUBE_VOICE_TEST=$PWD/voz timeout 700 xvfb-run -a -s "-screen 0 1380x880x24" npx electron . --no-sandbox || true
+          echo "--- resultado"; cat voz/voz-resultado.txt || echo "sin resultado"
+          echo "--- eventos"; cat voz/voz-eventos.txt || true
       - name: Versión de prueba (no se ofrece como actualización)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +76,8 @@ jobs:
           mkdir -p pc/shots tv/shots
           for f in pc/shots/*; do [ -f "$f" ] && mv "$f" "pc/shots/pc-$(basename "$f")" || true; done
           if [ -f tv/shots/console.txt ]; then mv tv/shots/console.txt tv/shots/tv-console.txt; fi
-          gh release upload "$TAG" tv/*.wgt pc/shots/* tv/shots/* --clobber || true
+          mkdir -p pc/voz; for f in pc/voz/*; do [ -f "$f" ] && mv "$f" "pc/voz/pc-$(basename "$f")" || true; done
+          gh release upload "$TAG" tv/*.wgt pc/shots/* tv/shots/* pc/voz/* --clobber || true
 
   windows:
     needs: pruebas

@@ -91,6 +91,7 @@ function createWindow() {
   win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   // Solo para pruebas automáticas en GitHub: captura pantallas y cierra
   if (process.env.VIDTUBE_SHOTS) runShots(win);
+  else if (process.env.VIDTUBE_VOICE_TEST) runVoiceTest(win);
   // F12 abre las herramientas de diagnóstico
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && input.key === 'F12') win.webContents.toggleDevTools();
@@ -145,6 +146,42 @@ async function runShots(win) {
   win.setSize(1380, 880);
   await js("localStorage.setItem('vt_settings', JSON.stringify({light:true})); location.reload()"); await wait(22000); await shot('16-light');
   await js("document.querySelector('#view').scrollTop = 600"); await wait(1500); await shot('17-light-scroll');
+  app.quit();
+}
+
+// Prueba automática de la búsqueda por voz (GitHub): micrófono falso que dice una frase grabada.
+// Toca el micrófono del buscador, espera el texto y deja capturas y el resultado en la carpeta.
+async function runVoiceTest(win) {
+  const dir = process.env.VIDTUBE_VOICE_TEST;
+  fs.mkdirSync(dir, { recursive: true });
+  process.env.VIDTUBE_VOICE_LOG = path.join(dir, 'voz-eventos.txt');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const note = (m) => fs.appendFileSync(path.join(dir, 'voz-console.txt'), `[${new Date().toISOString().slice(11, 19)}] ${m}\n`);
+  const shot = async (name) => { try { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(dir, name + '.png'), img.toPNG()); } catch (e) { note('captura falló ' + name + ': ' + e.message); } };
+  win.webContents.on('console-message', (e) => note(`[${e.level}] ${e.message}`));
+  let last = null;
+  ipcMain.on('voz-event', (_e, ev) => { if (ev && ev.state !== 'listening') last = ev; });
+  await wait(12000);
+  const runOnce = async (tag) => {
+    last = null;
+    note('toca el micrófono (' + tag + ')');
+    await win.webContents.executeJavaScript("document.querySelector('.searchbar .s-mic').click()").catch((e) => note('JS ' + e));
+    const t0 = Date.now();
+    let shotListen = false;
+    while (Date.now() - t0 < 300000) {
+      await wait(500);
+      if (!shotListen && Date.now() - t0 > 2500) { shotListen = true; await shot(tag + '-1-escuchando'); }
+      if (last && (last.state === 'text' || last.state === 'error')) break;
+    }
+    note('resultado ' + tag + ': ' + JSON.stringify(last) + ' en ' + Math.round((Date.now() - t0) / 1000) + ' s');
+    await wait(9000);
+    await shot(tag + '-2-resultado');
+    return last;
+  };
+  const first = await runOnce('voz1');
+  // Segunda vez: el modelo ya está guardado, mide lo que tarda de verdad
+  const second = await runOnce('voz2');
+  fs.writeFileSync(path.join(dir, 'voz-resultado.txt'), JSON.stringify({ first, second }, null, 1));
   app.quit();
 }
 
@@ -257,6 +294,73 @@ ipcMain.handle('eval-player', async (e, code) => {
   await ensureEvalWindow();
   return evalWin.webContents.executeJavaScript('(function(){' + code + '\n})()');
 });
+
+// ---------- Búsqueda por voz: ventana oculta con micrófono y modelo de voz (Whisper) ----------
+// La ventana de la app sigue sin micrófono. Solo esta ventana, que carga sus propios archivos,
+// puede usar el micrófono (solo audio) y bajar el modelo de huggingface.co la primera vez.
+protocol.registerSchemesAsPrivileged([{ scheme: 'vtvoz', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
+let voiceWin = null;
+let voiceReady = null;
+let voiceIdle = 0;
+const VOICE_FILES = /^\/(voice\.html|dist\/voz\/[\w.\/-]+)$/;
+function ensureVoiceWindow() {
+  if (voiceReady && voiceWin && !voiceWin.isDestroyed()) return voiceReady;
+  const ses = session.fromPartition('persist:vidtube-voz');
+  const root = path.resolve(__dirname);
+  try { ses.protocol.unhandle('vtvoz'); } catch {}
+  ses.protocol.handle('vtvoz', async (req) => {
+    const u = new URL(req.url);
+    if (u.host !== 'app' || !VOICE_FILES.test(u.pathname) || u.pathname.includes('..')) return new Response('No permitido', { status: 403 });
+    const file = path.join(root, ...u.pathname.slice(1).split('/'));
+    const r = await net.fetch(pathToFileURL(file).href, { bypassCustomProtocolHandlers: true });
+    const type = file.endsWith('.html') ? 'text/html' : file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript';
+    // Aislada (COOP/COEP): así el cálculo de la voz puede usar varios núcleos
+    return new Response(r.body, { status: r.status, headers: { 'content-type': type, 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp', 'cross-origin-resource-policy': 'same-origin' } });
+  });
+  const isVoice = (wc, origin) => !!voiceWin && wc === voiceWin.webContents && String(origin || '').startsWith('vtvoz://app');
+  ses.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === 'media' && isVoice(wc, d && d.requestingUrl) && !(d.mediaTypes || []).includes('video')));
+  ses.setPermissionCheckHandler((wc, perm, origin) => perm === 'media' && isVoice(wc, origin));
+  voiceWin = new BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { session: ses, preload: path.join(__dirname, 'voice-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  voiceWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  voiceWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  voiceWin.on('closed', () => { voiceWin = null; voiceReady = null; });
+  if (process.env.VIDTUBE_VOICE_LOG) voiceWin.webContents.on('console-message', (e) => fs.appendFileSync(process.env.VIDTUBE_VOICE_LOG, `[ventana de voz ${e.level}] ${e.message}\n`));
+  voiceReady = voiceWin.loadURL('vtvoz://app/voice.html');
+  voiceReady.catch(() => { voiceReady = null; });
+  return voiceReady;
+}
+function sendVoice(cmd) {
+  clearTimeout(voiceIdle);
+  // Sin usar la voz por 10 minutos, se cierra la ventana para liberar memoria (el modelo queda guardado)
+  voiceIdle = setTimeout(() => { if (voiceWin && !voiceWin.isDestroyed()) voiceWin.close(); }, 10 * 60 * 1000);
+  return ensureVoiceWindow().then(() => voiceWin.webContents.send('voz-cmd', cmd));
+}
+ipcMain.on('voz', (e, cmd) => {
+  if (!fromApp(e) || !['start', 'stop', 'cancel', 'prepare'].includes(cmd)) return;
+  if (cmd !== 'start' && cmd !== 'prepare' && !voiceWin) return;
+  sendVoice(cmd).catch((err) => mainWin?.webContents.send('voz-event', { state: 'error', code: 'model', detail: String(err && err.message || err).slice(0, 200) }));
+});
+ipcMain.on('voz-event', (e, ev) => {
+  if (!voiceWin || e.sender !== voiceWin.webContents || !ev || typeof ev !== 'object') return;
+  const clean = {
+    state: String(ev.state || '').slice(0, 20),
+    code: ev.code ? String(ev.code).slice(0, 20) : undefined,
+    text: typeof ev.text === 'string' ? ev.text.slice(0, 200) : undefined,
+    pct: Number.isFinite(ev.pct) ? ev.pct : undefined,
+    level: Number.isFinite(ev.level) ? ev.level : undefined,
+    speech: !!ev.speech,
+    detail: typeof ev.detail === 'string' ? ev.detail.slice(0, 300) : undefined,
+  };
+  if (process.env.VIDTUBE_VOICE_LOG && clean.state !== 'listening') fs.appendFileSync(process.env.VIDTUBE_VOICE_LOG, JSON.stringify({ ...ev, t: new Date().toISOString().slice(11, 19) }) + '\n');
+  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('voz-event', clean);
+});
+
+// Pruebas automáticas de la voz: micrófono falso con un audio de prueba
+if (process.env.VIDTUBE_FAKE_MIC) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.VIDTUBE_FAKE_MIC);
+}
 
 // En las pruebas automáticas (sin tarjeta de video) se dibuja por software para poder tomar capturas
 if (process.env.VIDTUBE_SHOTS) app.disableHardwareAcceleration();

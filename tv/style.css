@@ -103,6 +103,13 @@ img { display: block; }
 .search-box { display: flex; align-items: center; height: 88px; padding: 0 34px; border-radius: 44px; background: var(--chip); width: 1100px; }
 .search-box input { flex: 1; background: none; border: 0; outline: none; color: var(--text); font-size: 34px; }
 .search-box.focused { box-shadow: 0 0 0 5px #fff; }
+.search-top { display: flex; align-items: center; }
+.voice-btn { display: flex; align-items: center; height: 88px; margin-left: 24px; padding: 0 36px; border-radius: 44px; background: var(--chip); color: var(--text); font-size: 30px; font-weight: 600; }
+.voice-btn .ic { margin-right: 14px; }
+.voice-hint { display: flex; align-items: center; max-width: 1400px; margin: -10px 0 30px; padding: 26px 34px; border-radius: 26px; background: var(--chip); font-size: 26px; line-height: 1.35; }
+.voice-hint .ic { flex: none; margin-right: 26px; color: #ff4d5e; }
+.voice-hint b { display: block; font-size: 32px; margin-bottom: 6px; }
+.voice-hint span { color: var(--muted, #b9bcc4); }
 
 .ch-row .ch { flex: none; width: 170px; display: flex; flex-direction: column; align-items: center; padding: 14px; border-radius: 22px; font-size: 22px; text-align: center; }
 .avatar { width: 120px; height: 120px; border-radius: 50%; overflow: hidden; background: var(--chip); }
@@ -234,3 +241,4 @@ img { display: block; }
 .rank-row .card.focus .rank-n { -webkit-text-stroke-color: #fff; }
 .rank-row .card.rank-2 { width: 560px; padding-left: 160px; }
 .rank-row .card.rank-2 .rank-n { letter-spacing: -.08em; }
+.voice-btn.focus { background: #fff; color: #000; }

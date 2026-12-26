@@ -21,5 +21,12 @@ app.whenReady().then(async () => {
   await key('Down', 2); await key('Return'); await wait(9000); await shot('tv-5-results');
   await key('Down'); await key('Return'); await wait(12000); await shot('tv-6-watch');
   await key('Up'); await wait(800); await shot('tv-7-watch-ui');
+  // Búsqueda por voz: botón del micrófono y el texto que escribe el teclado de Samsung al dictar
+  w.webContents.reload(); await wait(20000);
+  await key('Left', 6); await key('Up', 5); await key('Down'); await key('Return'); await wait(3000);
+  await key('Right'); await wait(600); await shot('tv-8-boton-voz');
+  await key('Return'); await wait(1200); await shot('tv-8b-voz-escuchando');
+  await w.webContents.executeJavaScript("(() => { const i = document.querySelector('.search-box input'); i.value = 'canciones de navidad'; i.dispatchEvent(new Event('input')); })()").catch(() => {});
+  await wait(11000); await shot('tv-9-voz-resultado');
   app.quit();
 });

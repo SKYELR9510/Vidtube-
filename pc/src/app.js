@@ -5,6 +5,7 @@ import { createPlayer } from './player.js';
 import { tvRoutes } from './tvabierta.js';
 import * as Panel from './panel.js';
 import { seasonNow, looksLikeMusic } from './season.js';
+import { setupVoiceSearch } from './voice.js';
 import {
   store, onChange, addHistory, removeHistory, clearHistory, toggleLater, toggleLike, isLater, isLiked,
   isDisliked, toggleDislike, clearDislike, removeSearch,
@@ -182,6 +183,8 @@ sug.addEventListener('mousedown', (e) => {
   const b = e.target.closest('button[data-q]');
   if (b) { e.preventDefault(); input.value = b.dataset.q; form.requestSubmit(); }
 });
+// Micrófono: lo que dices se busca al instante
+setupVoiceSearch(form, (q) => { input.value = q; sug.classList.remove('open'); input.blur(); go('search', { q }); });
 
 // ---------- Tarjetas ----------
 /** Progreso guardado de un video (para "Continuar viendo" y la barra roja de las tarjetas). */
