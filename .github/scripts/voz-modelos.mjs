@@ -13,7 +13,7 @@ for (const m of models) {
     const buf = fs.readFileSync(dir + '/' + f);
     const a = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4);
     const t = Date.now();
-    const out = await asr(a, { language: 'spanish', task: 'transcribe' });
+    const out = await asr(a, { language: 'spanish', task: 'transcribe', max_new_tokens: 40 });
     console.log(`${f.padEnd(34)} ${((Date.now() - t) / 1000).toFixed(1)}s  ${out.text.trim()}`);
   }
 }
