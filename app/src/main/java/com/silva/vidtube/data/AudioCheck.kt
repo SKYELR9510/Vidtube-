@@ -122,9 +122,9 @@ object AudioCheck {
         started = true
         scope.launch {
             while (true) {
-                // Mientras suena un video, solo se revisa si este ya tiene de sobra cargado
-                // (así la revisión nunca le quita internet ni lo deja cargando)
-                while (!roomToWork()) delay(3_000)
+                // Solo cuando no suena nada y el celular está fresco: revisar audio decodifica y
+                // descarga mucho, y hacerlo sin parar mientras ves un video calienta el celular
+                while (!roomToWork()) delay(5_000)
                 val next = synchronized(pending) { pending.firstOrNull()?.also { pending.remove(it) } }
                 if (next == null) { wake.receive(); continue }
                 if (next in _cleared.value || next in _muted.value) continue
@@ -146,14 +146,19 @@ object AudioCheck {
                     // No se pudo escuchar: se muestra igual (no se esconde lo que quizá está bien)
                     null -> _cleared.update { it + next }
                 }
+                // Respiro entre revisiones: el procesador no queda al 100 % mucho rato seguido
+                delay(1_500)
             }
         }
     }
 
-    /** Libre para revisar: no suena nada, o lo que suena ya tiene 20 s o más cargados por delante. */
-    private suspend fun roomToWork(): Boolean = withContext(Dispatchers.Main) {
-        val p = com.silva.vidtube.player.PlayerHolder.playerOrNull
-        p == null || !p.isPlaying || p.totalBufferedDuration >= 20_000L
+    /** Libre para revisar: no suena ningún video y el celular no está caliente ni ahorrando batería. */
+    private suspend fun roomToWork(): Boolean {
+        if (DeviceLoad.busy()) return false
+        return withContext(Dispatchers.Main) {
+            val p = com.silva.vidtube.player.PlayerHolder.playerOrNull
+            p == null || !p.isPlaying
+        }
     }
 
     /** true si algún punto del video está en silencio absoluto. */

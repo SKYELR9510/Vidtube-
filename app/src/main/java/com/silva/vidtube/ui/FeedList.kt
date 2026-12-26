@@ -127,7 +127,8 @@ fun FeedList(
                     ?.takeIf { it.offset < center && it.offset + it.size > center - it.size / 3 }
                 val midKey = mid?.key as? String
                 // Los siguientes: el del centro y los que están por llegar
-                val ahead = videos.filter { mid == null || it.index >= mid.index }.map { it.key as String }.take(3)
+                // (2 por adelantado: con 3 se preparaban videos que casi nunca se llegan a ver)
+                val ahead = videos.filter { mid == null || it.index >= mid.index }.map { it.key as String }.take(2)
                 midKey to ahead
             }.collectLatest { (key, ahead) ->
                 val ok = { k: String -> k !in justRemoved }

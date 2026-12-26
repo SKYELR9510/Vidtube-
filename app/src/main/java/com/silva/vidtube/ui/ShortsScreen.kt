@@ -272,7 +272,7 @@ fun ShortsScreen(
         while (true) {
             val p = PlayerHolder.playerOrNull
             buffering = p != null && p.playbackState == Player.STATE_BUFFERING
-            delay(150)
+            delay(300)
         }
     }
 
@@ -526,7 +526,7 @@ private fun ShortProgressBar(modifier: Modifier = Modifier, active: Boolean = tr
             else if (p != null && dur > 0 && !dragging) {
                 progress = (p.currentPosition.toFloat() / dur).coerceIn(0f, 1f)
             }
-            delay(100)
+            delay(200)
         }
     }
 
