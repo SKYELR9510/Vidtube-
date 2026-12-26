@@ -1,0 +1,28 @@
+name: Voz (comparación temporal de modelos)
+on:
+  push:
+    branches: [busqueda-voz]
+    paths: [".github/workflows/voz-modelos.yml", ".github/scripts/voz-modelos.mjs"]
+jobs:
+  comparar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng mbrola mbrola-mx2 mbrola-es2 ffmpeg > /dev/null || sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+      - name: Frases
+        run: |
+          mkdir -p /tmp/voz
+          i=0
+          for p in "canciones de navidad" "videos de gatos graciosos" "partido de alianza lima" "recetas de ceviche peruano" "música de grupo cinco" "noticias de hoy en perú" "bad bunny en vivo" "cómo arreglar una bicicleta"; do
+            i=$((i+1))
+            for v in es-419 mb-mx2 mb-es2; do
+              espeak-ng -v $v -s 150 -w /tmp/t.wav "$p" 2>/dev/null || continue
+              ffmpeg -loglevel error -y -i /tmp/t.wav -ar 16000 -ac 1 -f f32le "/tmp/voz/$i-$v-$(echo $p | tr ' ' '_').f32"
+            done
+          done
+          ls /tmp/voz
+      - run: npm install --no-audit --no-fund @huggingface/transformers@4.3.2
+      - run: node .github/scripts/voz-modelos.mjs /tmp/voz onnx-community/whisper-tiny:q8 onnx-community/whisper-base:q8 onnx-community/whisper-small:q8 onnx-community/whisper-base:fp32
