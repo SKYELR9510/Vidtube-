@@ -125,7 +125,7 @@ async function transcribe(audio) {
   emit({ state: 'thinking' });
   try {
     const p = await loadModel();
-    const out = await p(audio, { language: 'spanish', task: 'transcribe' });
+    const out = await p(audio, { language: 'spanish', task: 'transcribe', max_new_tokens: 48 });
     let text = String((out && out.text) || '').trim()
       .replace(/^[¡¿"'«\s]+|[.!?¡¿"'»…,\s]+$/g, '')
       .replace(/\s+/g, ' ');
