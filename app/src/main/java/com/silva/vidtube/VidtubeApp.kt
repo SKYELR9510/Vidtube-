@@ -37,6 +37,7 @@ class VidtubeApp : Application() {
 
         // Ajustes remotos (antes que el reproductor: define el navegador de TV del plan B)
         com.silva.vidtube.data.RemoteFix.init(this)
+        com.silva.vidtube.data.DeviceLoad.init(this)
         Library.init(this)
         com.silva.vidtube.data.FeedCache.init(this)
         com.silva.vidtube.data.HomePrefs.init(this)
