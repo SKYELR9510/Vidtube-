@@ -13,7 +13,6 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
-import java.util.Locale
 
 class VidtubeApp : Application() {
 
@@ -21,13 +20,13 @@ class VidtubeApp : Application() {
         super.onCreate()
         instance = this
 
-        val locale = Locale.getDefault()
-        // Tendencias, Top 10 y búsquedas siempre de Perú (como la PC y el TV), aunque el
-        // celular esté configurado en otro país (por ejemplo «Español (Estados Unidos)»)
+        // Tendencias, Top 10 y búsquedas siempre de Perú y en español (como la PC y el TV), aunque el
+        // celular esté en otro país o idioma. Si se pedía en el idioma del celular (inglés, por ejemplo),
+        // YouTube devolvía los títulos de los resultados traducidos automáticamente.
         val country = "PE"
         NewPipe.init(
             DownloaderImpl.init(),
-            Localization(locale.language.ifBlank { "es" }, country),
+            Localization("es", country),
             ContentCountry(country)
         )
         YoutubeStreamExtractor.setPoTokenProvider(PoTokenProviderImpl)
