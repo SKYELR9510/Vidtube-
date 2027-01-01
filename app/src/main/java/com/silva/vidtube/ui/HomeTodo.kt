@@ -385,7 +385,7 @@ fun ForYouCarousel(feed: ForYouFeed, onVideo: (VideoItem) -> Unit, onChannel: (S
             }
             val url = now.getOrNull(index)?.video?.url ?: return@collectLatest
             com.silva.vidtube.player.PreviewPlayer.prefetch(
-                context, now.drop(index).take(3).map { it.video.url },
+                context, now.drop(index).take(2).map { it.video.url },
             )
             kotlinx.coroutines.delay(700)
             com.silva.vidtube.player.PreviewPlayer.request(context, url)

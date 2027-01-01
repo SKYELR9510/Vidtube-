@@ -131,7 +131,18 @@ object AudioCheck {
                 // No se toca el video que está sonando (dos lecturas a la vez del mismo enlace
                 // pueden hacer que YouTube lo corte); lo revisa SilenceWatch mientras suena
                 if (com.silva.vidtube.player.NowPlaying.state.value?.video?.url == next) continue
-                val verdict = runCatching { hasSilence(next) }.onFailure { Log.w(TAG, "No se pudo revisar", it) }.getOrNull()
+                val result = runCatching { hasSilence(next) }
+                // Empezó un video o se calentó a media revisión: se deja para después
+                if (result.exceptionOrNull() is Postponed) {
+                    synchronized(pending) {
+                        val rest = pending.toList()
+                        pending.clear()
+                        pending.add(next)
+                        pending.addAll(rest)
+                    }
+                    continue
+                }
+                val verdict = result.onFailure { Log.w(TAG, "No se pudo revisar", it) }.getOrNull()
                 when (verdict) {
                     true -> {
                         _muted.update { it + next }
@@ -146,14 +157,18 @@ object AudioCheck {
                     // No se pudo escuchar: se muestra igual (no se esconde lo que quizá está bien)
                     null -> _cleared.update { it + next }
                 }
-                // Respiro entre revisiones: el procesador no queda al 100 % mucho rato seguido
-                delay(1_500)
+                // Respiro entre revisiones: el procesador y la red no quedan trabajando sin parar
+                delay(3_000)
             }
         }
     }
 
-    /** Libre para revisar: no suena ningún video y el celular no está caliente ni ahorrando batería. */
+    /**
+     * Libre para revisar: la app está a la vista (no en segundo plano ni con la pantalla apagada),
+     * no suena ningún video y el celular no está caliente ni ahorrando batería.
+     */
     private suspend fun roomToWork(): Boolean {
+        if (!DeviceLoad.appVisible()) return false
         if (DeviceLoad.busy()) return false
         return withContext(Dispatchers.Main) {
             val p = com.silva.vidtube.player.PlayerHolder.playerOrNull
@@ -198,11 +213,18 @@ object AudioCheck {
             codec.configure(format, null, null, 0)
             codec.start()
             try {
-                return points(durationUs).map { at -> peakAt(ex, codec, at) ?: return null }
+                return points(durationUs).map { at ->
+                    // Se corta en cuanto empieza a sonar un video, la app pasa a segundo plano o
+                    // el celular se calienta (antes seguía hasta terminar los 24 puntos)
+                    if (com.silva.vidtube.player.PlayerHolder.playingNow || !DeviceLoad.appVisible() || DeviceLoad.busy()) throw Postponed()
+                    peakAt(ex, codec, at) ?: return null
+                }
             } finally {
                 runCatching { codec.stop() }
                 codec.release()
             }
+        } catch (e: Postponed) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "No se pudo leer el audio", e)
             return null
@@ -257,4 +279,7 @@ object AudioCheck {
         }
         return if (first < 0) null else peak
     }
+
+    /** La revisión se interrumpió para no competir con el video ni calentar el celular. */
+    private class Postponed : Exception()
 }

@@ -215,6 +215,13 @@ class MainActivity : ComponentActivity() {
         if (PlayerHolder.shortsMode && !isChangingConfigurations) PlayerHolder.playerOrNull?.pause()
         val keepPlaying = Library.settings.value.backgroundPlay || isInPictureInPictureMode
         if (!keepPlaying && !isChangingConfigurations) PlayerHolder.playerOrNull?.pause()
+        // Sigue sonando sin que nadie vea la imagen: solo el sonido (menos calor y batería)
+        if (!isChangingConfigurations) PlayerHolder.setVideoHidden(true)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PlayerHolder.setVideoHidden(false)
     }
 
     override fun onDestroy() {

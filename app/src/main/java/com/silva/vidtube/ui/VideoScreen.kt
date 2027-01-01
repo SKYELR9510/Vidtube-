@@ -1182,7 +1182,8 @@ private fun ChaptersRow(chapters: List<com.silva.vidtube.player.Chapter>, fallba
     val player = remember { com.silva.vidtube.player.PlayerHolder.player(context) }
     var pos by remember { mutableStateOf(0L) }
     LaunchedEffect(player) {
-        while (true) { pos = player.currentPosition; kotlinx.coroutines.delay(1000) }
+        // El capítulo actual cambia cada varios minutos: con revisar cada 3 s sobra
+        while (true) { pos = player.currentPosition; kotlinx.coroutines.delay(3_000) }
     }
     val currentStart = com.silva.vidtube.player.Chapters.at(chapters, pos)?.startMs
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)) {

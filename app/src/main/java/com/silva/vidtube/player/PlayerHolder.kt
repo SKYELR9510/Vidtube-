@@ -90,6 +90,7 @@ object PlayerHolder {
         val appContext = context.applicationContext
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                playingNow = isPlaying
                 if (isPlaying && !shortsMode && !PlaybackService.running) startService(appContext)
             }
         })
@@ -107,12 +108,18 @@ object PlayerHolder {
         })
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesOn.value)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, videoHidden)
             .build()
         _player = p
         return p
     }
 
     val playerOrNull: ExoPlayer? get() = _player
+
+    /** ¿Está sonando algo? (se puede leer desde cualquier hilo, a diferencia del reproductor) */
+    @Volatile
+    var playingNow = false
+        private set
 
     /**
      * «Saltar silencios» suave: solo recorta pausas de 0,4 s o más que estén de verdad calladas
@@ -334,6 +341,26 @@ object PlayerHolder {
         p.prepare()
         p.playWhenReady = true
         return true
+    }
+
+    /**
+     * Con la app en segundo plano o la pantalla apagada nadie ve la imagen: se apaga la pista de
+     * video y solo se baja y decodifica el sonido (antes el celular seguía bajando y decodificando
+     * el video completo sin mostrarlo, lo que calienta y gasta batería). Al volver a la app, la
+     * imagen se recupera desde el punto donde va.
+     */
+    @Volatile
+    var videoHidden = false
+        private set
+
+    fun setVideoHidden(hidden: Boolean) {
+        if (videoHidden == hidden) return
+        videoHidden = hidden
+        _player?.let {
+            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, hidden)
+                .build()
+        }
     }
 
     /** Subtítulos activados (el botón CC del reproductor). */

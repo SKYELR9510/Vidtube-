@@ -166,7 +166,9 @@ fun rememberPlayerUiState(): PlayerUiState {
         while (true) {
             val d = player.duration
             state.progress = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
-            delay(500)
+            // La barra fina del mini reproductor: 1 vez por segundo basta, y en pausa casi nada
+            // (cada cambio obliga a redibujar la pantalla)
+            delay(if (player.isPlaying) 1_000 else 3_000)
         }
     }
     return state

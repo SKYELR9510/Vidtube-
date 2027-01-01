@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 object PreviewPlayer {
     private const val TAG = "VidtubePreview"
     /** Cuánto dura como máximo la vista previa. */
-    private const val MAX_MS = 45_000L
+    private const val MAX_MS = 30_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var player: ExoPlayer? = null
@@ -137,7 +137,15 @@ object PreviewPlayer {
         job = scope.launch {
             _target.value = url
             val source = runCatching { PlayerHolder.previewSource(info) }.getOrNull() ?: return@launch
-            val p = player ?: ExoPlayer.Builder(app).build().also { created ->
+            val p = player ?: ExoPlayer.Builder(app)
+                // Búfer chico: la vista previa dura poco y no hace falta bajar 50 s de video
+                // (el valor de fábrica) por cada tarjeta que pasa por el centro
+                .setLoadControl(
+                    com.google.android.exoplayer2.DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(2_500, 8_000, 1_000, 1_000)
+                        .build()
+                )
+                .build().also { created ->
                 created.repeatMode = Player.REPEAT_MODE_OFF
                 created.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { _showing.value = wanted }

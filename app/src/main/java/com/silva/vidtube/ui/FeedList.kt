@@ -68,6 +68,8 @@ fun FeedList(
     val firstVideos = paged.items.asSequence().filterIsInstance<FeedEntry.Video>().take(2).map { it.video.url }.toList()
     LaunchedEffect(firstVideos) {
         kotlinx.coroutines.delay(800)
+        // Con el celular caliente o ahorrando batería no se adelanta nada
+        if (com.silva.vidtube.data.DeviceLoad.busy()) return@LaunchedEffect
         firstVideos.forEach { com.silva.vidtube.data.Repository.warm(it) }
     }
     // «No me interesa» / «No recomendar este canal» (solo en el Inicio)

@@ -217,10 +217,13 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    /** Carga por adelantado los próximos shorts y descarta los que no sirven antes de llegar a ellos. */
+    /**
+     * Carga por adelantado los próximos shorts (2, o 1 con el celular caliente; antes eran 4 a la
+     * vez) y descarta los que no sirven antes de llegar a ellos.
+     */
     fun prefetch(index: Int) {
         current = index.coerceAtLeast(0)
-        items.drop(index + 1).take(4).forEach { v ->
+        items.drop(index + 1).take(if (com.silva.vidtube.data.DeviceLoad.busy()) 1 else 2).forEach { v ->
             if (!cache.containsKey(v.url) && !pending.containsKey(v.url)) {
                 val job = load(v.url)
                 pending[v.url] = job

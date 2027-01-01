@@ -392,11 +392,25 @@ object NowPlaying {
             var refreshed = !allowRefresh
             var stuck = 0
             var lastPos = -1L
+            var ticks = 0
+            var cooled = false
             while (isActive) {
                 delay(1_000)
                 val p = PlayerHolder.playerOrNull ?: break
                 if (_state.value?.info !== info) break
                 val pos = p.currentPosition
+                // Se calentó a mitad del video: se baja a 720p y 30 cuadros por segundo una vez
+                // (antes el límite solo se aplicaba al empezar un video)
+                if (++ticks % 15 == 0 && !cooled && p.isPlaying && !PlayerHolder.shortsMode) {
+                    val f = p.videoFormat
+                    if (f != null && (f.height > 720 || f.frameRate > 31f) &&
+                        withContext(Dispatchers.IO) { com.silva.vidtube.data.DeviceLoad.hot() }
+                    ) {
+                        cooled = true
+                        Log.i("Vidtube", "Celular caliente: bajo el video a 720p / 30 cuadros")
+                        runCatching { PlayerHolder.changeQuality(context, info, _state.value?.quality ?: quality) }
+                    }
+                }
                 // Vigía del final: el tiempo pasó la duración real del video (el sonido siguió
                 // solo, con la pantalla en negro). Se da por terminado y sigue la cola.
                 val realMs = info.duration * 1000L
